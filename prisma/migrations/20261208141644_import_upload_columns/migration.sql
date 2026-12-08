@@ -1,0 +1,6 @@
+-- AlterTable
+ALTER TABLE "import_job" ADD COLUMN     "bytes_processed" BIGINT NOT NULL DEFAULT 0,
+ADD COLUMN     "options" JSONB NOT NULL DEFAULT '{}',
+ADD COLUMN     "processed_rows" INTEGER NOT NULL DEFAULT 0,
+ALTER COLUMN "mapping" DROP NOT NULL,
+ALTER COLUMN "status" SET DEFAULT 'UPLOADED';

@@ -1,0 +1,14 @@
+# KumoMTA access control additions (kumo.aaa). An entry here REPLACES the product default for
+# that resource (no merging), so localhost (kcli inside the container) is listed explicitly.
+# Injection keeps the product default (any authenticated client may POST /api/inject/v1).
+
+# Suspend/resume delivery: used by the EMS for campaign pause/cancel and the kill switch.
+[[acl."http_listener/*/api/admin/suspend/v1"]]
+allow = true
+privileges = ["GET", "POST", "DELETE"]
+identity.Group = "kumomta:http-listener-trusted-ip"
+
+[[acl."http_listener/*/api/admin/suspend/v1"]]
+allow = true
+privileges = ["GET", "POST", "DELETE"]
+identity.Group = "ems-app"

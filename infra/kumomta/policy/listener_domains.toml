@@ -1,0 +1,20 @@
+# Return-path domains (ADR-0003): accept DSNs and ARF reports, log them, never relay them.
+# Use the explicit "LogThenDrop": a bare `true` means log-then-RELAY, which would loop the
+# report straight back to this server (observed in the phase 7 smoke test).
+
+
+["bounce.sender1.test"]
+log_oob = "LogThenDrop"
+log_arf = "LogThenDrop"
+
+["bounce.sender2.test"]
+log_oob = "LogThenDrop"
+log_arf = "LogThenDrop"
+
+["bounce.sender3.test"]
+log_oob = "LogThenDrop"
+log_arf = "LogThenDrop"
+
+["bounce.sender4.test"]
+log_oob = "LogThenDrop"
+log_arf = "LogThenDrop"

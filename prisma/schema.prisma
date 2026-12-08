@@ -1,0 +1,559 @@
+// EMS database schema. Tables and columns are snake_case in PostgreSQL.
+// `event` is range-partitioned by month in SQL (see migrations and docs/adr/0006);
+// its partitions live in the `event_partitions` schema so Prisma never sees them.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ───────────── Users and audit ─────────────
+
+enum Role {
+  ADMIN
+  OPERATOR
+}
+
+model User {
+  id           String    @id @default(uuid(7)) @db.Uuid
+  email        String    @unique // lowercase, enforced by CHECK
+  name         String?
+  role         Role      @default(OPERATOR)
+  isActive     Boolean   @default(true) @map("is_active")
+  passwordHash String?   @map("password_hash") // null = Google-only account (D8)
+  lastLoginAt  DateTime? @map("last_login_at") @db.Timestamptz(3)
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  auditLogs         AuditLog[]
+  importJobs        ImportJob[]
+  templates         Template[]
+  campaignsCreated  Campaign[]    @relation("CampaignCreatedBy")
+  campaignsApproved Campaign[]    @relation("CampaignApprovedBy")
+  contactLists      ContactList[]
+  suppressions      Suppression[]
+  settings          AppSetting[]
+
+  @@map("user")
+}
+
+model AuditLog {
+  id         BigInt   @id @default(autoincrement())
+  actorId    String?  @map("actor_id") @db.Uuid
+  action     String // e.g. "campaign.approve", "pair.pause"
+  entityType String   @map("entity_type")
+  entityId   String?  @map("entity_id")
+  metadata   Json     @default("{}")
+  ip         String?
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  actor User? @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([createdAt])
+  @@index([entityType, entityId])
+  @@index([actorId, createdAt])
+  @@map("audit_log")
+}
+
+model AppSetting {
+  key         String   @id // validated per key with Zod in src/server/settings
+  value       Json
+  updatedById String?  @map("updated_by_id") @db.Uuid
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  updatedBy User? @relation(fields: [updatedById], references: [id], onDelete: SetNull)
+
+  @@map("app_setting")
+}
+
+// ───────────── Brands and sending infrastructure ─────────────
+
+model Brand {
+  id            String   @id @default(uuid(7)) @db.Uuid
+  slug          String   @unique // "stakes", "x7"
+  name          String
+  fromName      String   @map("from_name") // OQ-8
+  fromLocalPart String   @default("news") @map("from_local_part") // <local>@<pair domain>
+  replyTo       String?  @map("reply_to")
+  postalAddress String?  @map("postal_address") // sender identity in the footer (§11)
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  pairs     SendingPair[]
+  lists     ContactList[]
+  templates Template[]
+  campaigns Campaign[]
+
+  @@map("brand")
+}
+
+enum DomainStatus {
+  PENDING_DNS
+  ACTIVE
+  DISABLED
+}
+
+model SendingDomain {
+  id           String       @id @default(uuid(7)) @db.Uuid
+  name         String       @unique // lowercase, enforced by CHECK
+  dkimSelector String       @default("ems1") @map("dkim_selector")
+  status       DomainStatus @default(PENDING_DNS)
+  createdAt    DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  pair SendingPair?
+
+  @@map("sending_domain")
+}
+
+model SendingIp {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  address   String   @unique @db.Inet
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  pair SendingPair?
+
+  @@map("sending_ip")
+}
+
+enum PairStatus {
+  DRAFT // DNS/PTR not ready
+  ACTIVE
+  PAUSED // manual or automatic (thresholds), see pausedReason
+  DISABLED
+}
+
+/// One IP + one domain + one KumoMTA tenant (`pair-<number>`).
+model SendingPair {
+  id              String     @id @default(uuid(7)) @db.Uuid
+  number          Int        @unique // tenant name = "pair-<number>"
+  domainId        String     @unique @map("domain_id") @db.Uuid
+  ipId            String     @unique @map("ip_id") @db.Uuid
+  hostname        String     @unique // mailN.<domain>; EHLO + PTR
+  brandId         String?    @map("brand_id") @db.Uuid // null = shared by all brands (ADR-0005)
+  status          PairStatus @default(DRAFT)
+  pausedReason    String?    @map("paused_reason")
+  pausedAt        DateTime?  @map("paused_at") @db.Timestamptz(3)
+  warmupPlanId    String?    @map("warmup_plan_id") @db.Uuid
+  warmupStartedOn DateTime?  @map("warmup_started_on") @db.Date
+  /// Current warmup day. Advanced daily by the health job only when yesterday passed the gates
+  /// (EMS-PLAN §3.4); held or stepped back otherwise. Null = derive from warmupStartedOn.
+  warmupDay       Int?       @map("warmup_day")
+  capOverride     Int?       @map("cap_override") // manual daily cap; min() with warmup cap
+  createdAt       DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  domain     SendingDomain          @relation(fields: [domainId], references: [id], onDelete: Restrict)
+  ip         SendingIp              @relation(fields: [ipId], references: [id], onDelete: Restrict)
+  brand      Brand?                 @relation(fields: [brandId], references: [id], onDelete: SetNull)
+  warmupPlan WarmupPlan?            @relation(fields: [warmupPlanId], references: [id], onDelete: SetNull)
+  messages   Message[]
+  health     DomainHealthSnapshot[]
+
+  @@index([status])
+  @@map("sending_pair")
+}
+
+model WarmupPlan {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  name      String   @unique
+  isDefault Boolean  @default(false) @map("is_default")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  stages WarmupStage[]
+  pairs  SendingPair[]
+
+  @@map("warmup_plan")
+}
+
+/// Daily cap for warmup days [dayFrom, dayTo]. dayTo null = open-ended (full volume).
+model WarmupStage {
+  id       String @id @default(uuid(7)) @db.Uuid
+  planId   String @map("plan_id") @db.Uuid
+  dayFrom  Int    @map("day_from")
+  dayTo    Int?   @map("day_to")
+  dailyCap Int    @map("daily_cap")
+
+  plan WarmupPlan @relation(fields: [planId], references: [id], onDelete: Cascade)
+
+  @@unique([planId, dayFrom])
+  @@map("warmup_stage")
+}
+
+enum HealthDecision {
+  ADVANCE
+  HOLD
+  STEP_BACK
+  PAUSE
+}
+
+model DomainHealthSnapshot {
+  pairId        String          @map("pair_id") @db.Uuid
+  day           DateTime        @db.Date
+  warmupDay     Int?            @map("warmup_day")
+  dailyCap      Int             @map("daily_cap")
+  sent          Int             @default(0)
+  delivered     Int             @default(0)
+  bounceHard    Int             @default(0) @map("bounce_hard")
+  bounceSoft    Int             @default(0) @map("bounce_soft")
+  deferred      Int             @default(0)
+  complaints    Int             @default(0)
+  bounceRate    Decimal         @default(0) @map("bounce_rate") @db.Decimal(7, 6)
+  complaintRate Decimal         @default(0) @map("complaint_rate") @db.Decimal(7, 6)
+  deferralRate  Decimal         @default(0) @map("deferral_rate") @db.Decimal(7, 6)
+  blocklisted   Boolean?
+  reputation    String? // Gmail Postmaster, entered manually or later via API
+  decision      HealthDecision?
+  createdAt     DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  pair SendingPair @relation(fields: [pairId], references: [id], onDelete: Cascade)
+
+  @@id([pairId, day])
+  @@map("domain_health_snapshot")
+}
+
+// ───────────── Contacts, lists, imports ─────────────
+
+enum ContactStatus {
+  ACTIVE
+  INVALID // failed syntax/verification (D-9)
+}
+
+model Contact {
+  id            String        @id @default(uuid(7)) @db.Uuid
+  email         String        @unique // trimmed + lowercase, enforced by CHECK
+  firstName     String?       @map("first_name")
+  lastName      String?       @map("last_name")
+  country       String?       @db.Char(2)
+  brandSlugs    String[]      @default([]) @map("brand_slugs")
+  status        ContactStatus @default(ACTIVE)
+  source        String?
+  consentSource String?       @map("consent_source")
+  consentAt     DateTime?     @map("consent_at") @db.Timestamptz(3)
+  createdAt     DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  memberships ListMembership[]
+  messages    Message[]
+
+  @@map("contact")
+}
+
+model ContactList {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  name        String
+  description String?
+  brandId     String?  @map("brand_id") @db.Uuid
+  createdById String?  @map("created_by_id") @db.Uuid
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  brand       Brand?           @relation(fields: [brandId], references: [id], onDelete: SetNull)
+  createdBy   User?            @relation(fields: [createdById], references: [id], onDelete: SetNull)
+  memberships ListMembership[]
+  importJobs  ImportJob[]
+  campaigns   Campaign[]
+
+  @@unique([name])
+  @@map("contact_list")
+}
+
+model ListMembership {
+  listId      String   @map("list_id") @db.Uuid
+  contactId   String   @map("contact_id") @db.Uuid
+  importJobId String?  @map("import_job_id") @db.Uuid
+  addedAt     DateTime @default(now()) @map("added_at") @db.Timestamptz(3)
+
+  list      ContactList @relation(fields: [listId], references: [id], onDelete: Cascade)
+  contact   Contact     @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  importJob ImportJob?  @relation(fields: [importJobId], references: [id], onDelete: SetNull)
+
+  @@id([listId, contactId])
+  @@index([contactId])
+  @@map("list_membership")
+}
+
+enum ImportStatus {
+  UPLOADED // file stored, waiting for column mapping
+  PENDING // mapping set, queued for the worker
+  RUNNING
+  COMPLETED
+  FAILED
+  CANCELLED
+}
+
+model ImportJob {
+  id             String       @id @default(uuid(7)) @db.Uuid
+  listId         String       @map("list_id") @db.Uuid
+  createdById    String?      @map("created_by_id") @db.Uuid
+  fileName       String       @map("file_name")
+  fileSize       BigInt       @map("file_size")
+  storagePath    String       @map("storage_path") // server-side upload path, never client-supplied
+  mapping        Json? // contact field → CSV column; set when the import is started
+  options        Json         @default("{}") // rejectRoleAccounts, defaultBrand, defaultSource
+  status         ImportStatus @default(UPLOADED)
+  processedRows  Int          @default(0) @map("processed_rows")
+  bytesProcessed BigInt       @default(0) @map("bytes_processed")
+  totalRows      Int          @default(0) @map("total_rows")
+  imported       Int          @default(0)
+  duplicates     Int          @default(0)
+  invalid        Int          @default(0)
+  suppressed     Int          @default(0)
+  error          String?
+  startedAt      DateTime?    @map("started_at") @db.Timestamptz(3)
+  finishedAt     DateTime?    @map("finished_at") @db.Timestamptz(3)
+  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  list        ContactList      @relation(fields: [listId], references: [id], onDelete: Cascade)
+  createdBy   User?            @relation(fields: [createdById], references: [id], onDelete: SetNull)
+  rowErrors   ImportRowError[]
+  memberships ListMembership[]
+
+  @@index([status, createdAt])
+  @@map("import_job")
+}
+
+model ImportRowError {
+  id          BigInt  @id @default(autoincrement())
+  importJobId String  @map("import_job_id") @db.Uuid
+  rowNumber   Int     @map("row_number")
+  email       String?
+  reason      String
+
+  importJob ImportJob @relation(fields: [importJobId], references: [id], onDelete: Cascade)
+
+  @@index([importJobId, rowNumber])
+  @@map("import_row_error")
+}
+
+enum SuppressionReason {
+  UNSUBSCRIBE
+  HARD_BOUNCE
+  SOFT_BOUNCE_LIMIT
+  COMPLAINT
+  MANUAL
+  IMPORT
+}
+
+/// Global across brands (D-7). Checked at enqueue and again at inject.
+model Suppression {
+  email       String            @id // trimmed + lowercase, enforced by CHECK
+  reason      SuppressionReason
+  source      String? // e.g. "one-click", "kumo:OOB", "admin"
+  campaignId  String?           @map("campaign_id") @db.Uuid
+  messageId   String?           @map("message_id") @db.Uuid
+  createdById String?           @map("created_by_id") @db.Uuid
+  createdAt   DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  createdBy User? @relation(fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([reason, createdAt])
+  @@map("suppression")
+}
+
+// ───────────── Templates and campaigns ─────────────
+
+enum TemplateSource {
+  MAILCRAFT
+  MANUAL
+}
+
+model Template {
+  id          String         @id @default(uuid(7)) @db.Uuid
+  name        String
+  brandId     String         @map("brand_id") @db.Uuid
+  html        String // sanitized
+  text        String // generated plain-text part, editable
+  source      TemplateSource @default(MAILCRAFT)
+  sizeBytes   Int            @map("size_bytes")
+  createdById String?        @map("created_by_id") @db.Uuid
+  createdAt   DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  brand     Brand      @relation(fields: [brandId], references: [id], onDelete: Restrict)
+  createdBy User?      @relation(fields: [createdById], references: [id], onDelete: SetNull)
+  campaigns Campaign[]
+
+  @@index([brandId, updatedAt])
+  @@map("template")
+}
+
+enum CampaignStatus {
+  DRAFT
+  PENDING_APPROVAL
+  SCHEDULED
+  SENDING
+  PAUSED
+  COMPLETED
+  CANCELLED
+  FAILED
+}
+
+model Campaign {
+  id              String         @id @default(uuid(7)) @db.Uuid
+  name            String
+  brandId         String         @map("brand_id") @db.Uuid
+  templateId      String         @map("template_id") @db.Uuid
+  listId          String         @map("list_id") @db.Uuid
+  subject         String
+  preheader       String?
+  status          CampaignStatus @default(DRAFT)
+  scheduledAt     DateTime?      @map("scheduled_at") @db.Timestamptz(3)
+  /// Daily send window in minutes from 00:00 UTC; null = any time
+  sendWindowStart Int?           @map("send_window_start")
+  sendWindowEnd   Int?           @map("send_window_end")
+  throttlePerHour Int?           @map("throttle_per_hour")
+  trackOpens      Boolean        @default(true) @map("track_opens")
+  trackClicks     Boolean        @default(true) @map("track_clicks")
+  totalRecipients Int            @default(0) @map("total_recipients")
+  createdById     String?        @map("created_by_id") @db.Uuid
+  approvedById    String?        @map("approved_by_id") @db.Uuid
+  approvedAt      DateTime?      @map("approved_at") @db.Timestamptz(3)
+  startedAt       DateTime?      @map("started_at") @db.Timestamptz(3)
+  completedAt     DateTime?      @map("completed_at") @db.Timestamptz(3)
+  createdAt       DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  brand      Brand          @relation(fields: [brandId], references: [id], onDelete: Restrict)
+  template   Template       @relation(fields: [templateId], references: [id], onDelete: Restrict)
+  list       ContactList    @relation(fields: [listId], references: [id], onDelete: Restrict)
+  createdBy  User?          @relation("CampaignCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  approvedBy User?          @relation("CampaignApprovedBy", fields: [approvedById], references: [id], onDelete: SetNull)
+  links      CampaignLink[]
+  messages   Message[]
+
+  @@index([status, scheduledAt])
+  @@index([brandId, createdAt])
+  @@map("campaign")
+}
+
+/// Click-tracking target. Tokens carry the message id (signed) + link position.
+model CampaignLink {
+  id         String @id @default(uuid(7)) @db.Uuid
+  campaignId String @map("campaign_id") @db.Uuid
+  position   Int
+  url        String
+
+  campaign Campaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+
+  @@unique([campaignId, position])
+  @@map("campaign_link")
+}
+
+enum MessageStatus {
+  QUEUED
+  DISPATCHED // assigned to a pair, capacity reserved, inject job queued
+  INJECTED
+  DELIVERED
+  DEFERRED
+  BOUNCED_SOFT
+  BOUNCED_HARD
+  FAILED // injection failed permanently
+  SKIPPED // suppressed or cancelled before injection
+}
+
+/// One campaign × contact. id is generated by the app (UUIDv7) before injection (ADR-0002).
+model Message {
+  id             String        @id @db.Uuid
+  campaignId     String        @map("campaign_id") @db.Uuid
+  contactId      String        @map("contact_id") @db.Uuid
+  pairId         String?       @map("pair_id") @db.Uuid
+  email          String // snapshot at enqueue time
+  status         MessageStatus @default(QUEUED)
+  skipReason     String?       @map("skip_reason")
+  mtaQueueId     String?       @map("mta_queue_id") // Kumo spool id
+  injectedAt     DateTime?     @map("injected_at") @db.Timestamptz(3)
+  deliveredAt    DateTime?     @map("delivered_at") @db.Timestamptz(3)
+  /// First human (non-machine) open / click. Campaign-level unique counts read these,
+  /// because per-day unique counts in daily_stat cannot be summed across days.
+  firstOpenedAt  DateTime?     @map("first_opened_at") @db.Timestamptz(3)
+  firstClickedAt DateTime?     @map("first_clicked_at") @db.Timestamptz(3)
+  lastEventAt    DateTime?     @map("last_event_at") @db.Timestamptz(3)
+  createdAt      DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  campaign Campaign     @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  contact  Contact      @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  pair     SendingPair? @relation(fields: [pairId], references: [id], onDelete: SetNull)
+
+  @@unique([campaignId, contactId])
+  @@index([campaignId, status])
+  @@index([pairId, injectedAt])
+  @@index([contactId])
+  @@index([mtaQueueId])
+  @@index([createdAt]) // retention deletes in created_at order
+  @@map("message")
+}
+
+// ───────────── Events (partitioned) and rollups ─────────────
+
+enum EventType {
+  INJECTED
+  DELIVERED
+  DEFERRED
+  BOUNCE_HARD
+  BOUNCE_SOFT
+  COMPLAINT
+  OPEN
+  CLICK
+  UNSUBSCRIBE
+}
+
+/// Range-partitioned by month on occurred_at (ADR-0006). No foreign keys on purpose:
+/// insert speed, and messages may be archived before their events are dropped.
+model Event {
+  id         String    @db.Uuid
+  occurredAt DateTime  @map("occurred_at") @db.Timestamptz(3)
+  type       EventType
+  messageId  String?   @map("message_id") @db.Uuid
+  campaignId String?   @map("campaign_id") @db.Uuid
+  contactId  String?   @map("contact_id") @db.Uuid
+  pairId     String?   @map("pair_id") @db.Uuid
+  linkId     String?   @map("link_id") @db.Uuid
+  isMachine  Boolean   @default(false) @map("is_machine") // machine open / bot click (D-10)
+  dedupeKey  String?   @map("dedupe_key")
+  metadata   Json      @default("{}")
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@id([id, occurredAt])
+  @@unique([dedupeKey, occurredAt])
+  @@index([campaignId, type, occurredAt])
+  @@index([pairId, occurredAt])
+  @@index([messageId])
+  @@map("event")
+}
+
+enum StatScope {
+  GLOBAL
+  BRAND
+  CAMPAIGN
+  PAIR
+}
+
+/// Daily counts per scope; dashboards read these, never raw events older than today.
+model DailyStat {
+  scope        StatScope
+  scopeId      String    @map("scope_id") // "" for GLOBAL
+  day          DateTime  @db.Date
+  injected     Int       @default(0)
+  delivered    Int       @default(0)
+  deferred     Int       @default(0)
+  bounceHard   Int       @default(0) @map("bounce_hard")
+  bounceSoft   Int       @default(0) @map("bounce_soft")
+  complaints   Int       @default(0)
+  opens        Int       @default(0)
+  uniqueOpens  Int       @default(0) @map("unique_opens")
+  machineOpens Int       @default(0) @map("machine_opens")
+  clicks       Int       @default(0)
+  uniqueClicks Int       @default(0) @map("unique_clicks")
+  botClicks    Int       @default(0) @map("bot_clicks")
+  unsubscribes Int       @default(0)
+  computedAt   DateTime  @default(now()) @map("computed_at") @db.Timestamptz(3)
+
+  @@id([scope, scopeId, day])
+  @@index([day])
+  @@map("daily_stat")
+}

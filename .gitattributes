@@ -1,0 +1,5 @@
+# Files run inside Linux containers: keep LF on Windows checkouts
+* text=auto eol=lf
+*.ico binary
+*.png binary
+*.jpg binary

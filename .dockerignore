@@ -1,0 +1,13 @@
+.git
+.next
+node_modules
+.pnpm-store
+tsconfig.tsbuildinfo
+coverage
+test-results
+playwright-report
+.env
+.env.local
+.env*.local
+.claude
+*.pem

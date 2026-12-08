@@ -1,0 +1,22 @@
+# DKIM keys per sending domain. Local keys are generated at container start (entrypoint.sh)
+# into the kumo_dkim volume; they are test keys for .test domains and never leave the machine.
+
+[base]
+selector = "ems1"
+headers = [
+  "From", "To", "Subject", "Date", "Message-ID", "MIME-Version", "Content-Type",
+  "List-Unsubscribe", "List-Unsubscribe-Post", "Reply-To", "Feedback-ID",
+]
+
+[domain."sender1.test"]
+filename = "/var/lib/kumo-dkim/sender1.test.key"
+
+[domain."sender2.test"]
+filename = "/var/lib/kumo-dkim/sender2.test.key"
+
+[domain."sender3.test"]
+filename = "/var/lib/kumo-dkim/sender3.test.key"
+
+[domain."sender4.test"]
+filename = "/var/lib/kumo-dkim/sender4.test.key"
+

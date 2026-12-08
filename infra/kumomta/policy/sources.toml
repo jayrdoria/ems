@@ -1,0 +1,30 @@
+# Local stand-ins for the 4 stage-A sending pairs (EMS-PLAN D-2, §3.4). One pool per pair, one
+# source per pool. Production: one file per sending server with its own pair and
+# `source_address = "<the IP>"`.
+
+[source."pair-1"]
+ehlo_domain = "mail1.sender1.test"
+
+[source."pair-2"]
+ehlo_domain = "mail2.sender2.test"
+
+[source."pair-3"]
+ehlo_domain = "mail3.sender3.test"
+
+[source."pair-4"]
+ehlo_domain = "mail4.sender4.test"
+
+[pool."pair-1"]
+[pool."pair-1"."pair-1"]
+
+[pool."pair-2"]
+[pool."pair-2"."pair-2"]
+
+[pool."pair-3"]
+[pool."pair-3"."pair-3"]
+
+[pool."pair-4"]
+[pool."pair-4"."pair-4"]
+
+# Empty on purpose: anything without a pair (tenant) is parked here and never sent.
+[pool."quarantine"]
