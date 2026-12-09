@@ -83,6 +83,24 @@ services:
         condition: service_started
     restart: unless-stopped
 
+  # Browser e2e (phase 11), opt-in: `sh scripts/e2e-ui.sh`. Shares the app container's network
+  # so http://localhost:3000 matches AUTH_URL; browsers come from the image, the test runner
+  # from node_modules (pure JS), so the image tag must match @playwright/test exactly.
+  e2e:
+    image: mcr.microsoft.com/playwright:v1.65.2-noble
+    profiles: ["e2e"]
+    network_mode: "service:app"
+    working_dir: /app
+    environment:
+      MAILPIT_URL: "http://mailpit:8025"
+    entrypoint: ["node", "node_modules/@playwright/test/cli.js", "test"]
+    volumes:
+      - .:/app
+      - node_modules:/app/node_modules
+    depends_on:
+      app:
+        condition: service_started
+
   postgres:
     image: postgres:16-alpine
     env_file: .env

@@ -23,7 +23,13 @@ interface ImportWizardState {
   reset: () => void;
 }
 
-const initial = { listId: null, upload: null, mapping: {}, rejectRoleAccounts: true, defaultBrand: null };
+const initial = {
+  listId: null,
+  upload: null,
+  mapping: {},
+  rejectRoleAccounts: true,
+  defaultBrand: null,
+};
 
 export const useImportWizard = create<ImportWizardState>((set) => ({
   ...initial,

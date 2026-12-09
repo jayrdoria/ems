@@ -1,0 +1,23 @@
+{
+  "mode": "b",
+  "recipients": 300000,
+  "tag": "5babba46",
+  "at": "2026-12-09T09:32:43.539Z",
+  "host": {
+    "cpus": 16,
+    "memGb": 8
+  },
+  "injectConcurrency": 16,
+  "campaignId": "01a25a18-5f5d-7553-a99a-e804e3c4e78c",
+  "counts": {
+    "DELIVERED": 300000
+  },
+  "injectSeconds": 887,
+  "acceptedSeconds": 887,
+  "endToEndSeconds": 887,
+  "completed": true,
+  "peakInjectQueue": 3966,
+  "peakEventsQueue": 6,
+  "peakDbActiveConnections": 5,
+  "peakDbCommitsPerSecond": 167
+}

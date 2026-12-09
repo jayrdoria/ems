@@ -97,6 +97,9 @@ const serverEnvSchema = z.object({
     z.string().min(32, "must be at least 32 characters"),
   ),
 
+  // Security (phase 13): optional comma-separated IPs/CIDRs allowed to reach the dashboard.
+  DASHBOARD_IP_ALLOWLIST: optionalString(),
+
   // Dispatch (phase 8): parallel inject jobs per worker, dispatcher tick interval.
   INJECT_CONCURRENCY: positiveInt(16),
   DISPATCH_INTERVAL_MS: positiveInt(5_000),

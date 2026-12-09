@@ -2,9 +2,10 @@
  * Break-glass: set a user's password from the server shell. The password is read from
  * stdin so it never appears in shell history or the process list.
  *
- *   printf '%s' "$PW" | pnpm user:password -- --email admin@company.com
- *   printf '%s' "$PW" | pnpm user:password -- --email new@company.com --create --role ADMIN
+ *   printf '%s' "$PW" | pnpm user:password --email admin@company.com
+ *   printf '%s' "$PW" | pnpm user:password --email new@company.com --create --role ADMIN
  */
+import { cliArgs } from "@/lib/cli-args";
 import { Role } from "@prisma/client";
 import { parseArgs } from "node:util";
 import { z } from "zod";
@@ -22,6 +23,7 @@ async function readStdin(): Promise<string> {
 
 async function main(): Promise<void> {
   const { values } = parseArgs({
+    args: cliArgs(),
     options: {
       email: { type: "string" },
       create: { type: "boolean", default: false },

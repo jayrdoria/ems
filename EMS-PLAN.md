@@ -580,14 +580,15 @@ No real values in the repo. Server SSH credentials never go in env files in the 
 - [x] Feasibility and approach researched
 - [x] 11 IPs identified, owner confirmed (Leaseweb), 5 blocklists clean
 - [x] Local check script written and run
-- [ ] Domains decided and bought (list proposed, concerns raised)
+- [x] Domains decided and bought (all 11, 2026-12-08)
 - [ ] Leaseweb portal access
 - [x] Server SSH access (root, password) and port 25 test: all 11 servers can reach Gmail, Outlook and Yahoo on port 25
 - [ ] SSH hardening on all servers (non-root user, keys, firewall, fail2ban)
 - [ ] Written confirmation that bulk email is allowed
 - [ ] List origin and consent confirmed
 - [ ] Sample CSV (not available yet, using fake data)
-- [ ] Phases 2 to 9 built locally
+- [x] Phases 2 to 9 built locally (2026-12-09): app, worker, KumoMTA, UI, security hardening, CI, integration/load tests, runbooks. See `README.md` and `.claude/tickets/2026-12-02-ems-local-build.md`
+- [ ] App host decided: server .40 is not available, so one of .30–.39 (then 9 sending pairs) or a separate VPS
 - [ ] Phase 10: DNS, PTR, warmup
 
-**Next action:** start Phase 2 (architecture) and Phase 3 (database) locally while the open questions are answered.
+**Next action:** decide the app host, harden the servers, then start Phase 10 (DNS, PTR, Postmaster/SNDS, warmup), running `pnpm check:deploy` and `docs/security.md` before the first deploy. Open business items (written bulk-mail permission, list consent, a real sample CSV) block real sending, not the deploy.

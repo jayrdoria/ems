@@ -1,7 +1,10 @@
 import NextAuth from "next-auth";
-import { NextResponse } from "next/server";
+import { NextResponse, type NextRequest } from "next/server";
 import { authConfig } from "@/auth.config";
 import { isPublicPath } from "@/lib/paths";
+import { clientIp } from "@/server/api/request";
+import { contentSecurityPolicy, newNonce } from "@/server/security/csp";
+import { dashboardIpAllowlist } from "@/server/security/ip-allowlist";
 
 const { auth } = NextAuth(authConfig);
 
@@ -17,16 +20,31 @@ const { auth } = NextAuth(authConfig);
 export default auth((req) => {
   const { pathname, search } = req.nextUrl;
   const signedIn = Boolean(req.auth?.user);
+  const publicPath = isPublicPath(pathname);
 
+  const allowlist = dashboardIpAllowlist();
+  if (!publicPath && allowlist && !allowlist.allows(clientIp(req.headers))) {
+    return new NextResponse("Not found", { status: 404 });
+  }
   if (pathname === "/login" && signedIn) {
     return NextResponse.redirect(new URL("/", req.nextUrl));
   }
-  if (isPublicPath(pathname) || signedIn) return NextResponse.next();
+  if (publicPath || signedIn) return withCsp(req);
 
   const login = new URL("/login", req.nextUrl);
   login.searchParams.set("callbackUrl", `${pathname}${search}`);
   return NextResponse.redirect(login);
 });
+
+/** Per-request nonce: Next.js reads it from the request's CSP header and tags its scripts. */
+function withCsp(req: NextRequest): NextResponse {
+  const csp = contentSecurityPolicy(newNonce(), process.env.NODE_ENV === "development");
+  const headers = new Headers(req.headers);
+  headers.set("content-security-policy", csp);
+  const res = NextResponse.next({ request: { headers } });
+  res.headers.set("Content-Security-Policy", csp);
+  return res;
+}
 
 export const config = {
   // Node.js runtime (stable since Next 15.5): Auth.js's JWT library uses compression APIs

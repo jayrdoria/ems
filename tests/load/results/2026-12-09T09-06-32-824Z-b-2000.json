@@ -1,0 +1,24 @@
+{
+  "mode": "b",
+  "recipients": 2000,
+  "tag": "92c5a4e7",
+  "at": "2026-12-09T09:06:32.824Z",
+  "host": {
+    "cpus": 16,
+    "memGb": 8
+  },
+  "injectConcurrency": 16,
+  "campaignId": "01a25a05-1452-7ff1-b7de-955ded1d3c27",
+  "counts": {
+    "DELIVERED": 1845,
+    "BOUNCED_SOFT": 155
+  },
+  "injectSeconds": 10,
+  "acceptedSeconds": null,
+  "endToEndSeconds": 581,
+  "completed": true,
+  "peakInjectQueue": 0,
+  "peakEventsQueue": 0,
+  "peakDbActiveConnections": 1,
+  "peakDbCommitsPerSecond": 82
+}

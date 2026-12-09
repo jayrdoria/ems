@@ -6,6 +6,7 @@
  *   pnpm job partitions                     keep event partitions 2 months ahead
  *   pnpm job retention                      drop old event partitions + delete old messages
  */
+import { cliArgs } from "@/lib/cli-args";
 import { parseArgs } from "node:util";
 import { prisma } from "@/lib/db";
 import { env } from "@/lib/env";
@@ -16,6 +17,7 @@ import { addUtcDays, parseUtcDay, utcDayStart, utcDaysBetween } from "@/server/t
 
 async function main(): Promise<void> {
   const { positionals, values } = parseArgs({
+    args: cliArgs(),
     allowPositionals: true,
     options: { from: { type: "string" }, to: { type: "string" } },
   });

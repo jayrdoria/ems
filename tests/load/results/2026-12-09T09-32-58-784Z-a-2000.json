@@ -1,0 +1,16 @@
+{
+  "mode": "a",
+  "recipients": 2000,
+  "tag": "b9a4cdbd",
+  "at": "2026-12-09T09:32:58.784Z",
+  "host": {
+    "cpus": 16,
+    "memGb": 8
+  },
+  "injectConcurrency": 16,
+  "requests": 4,
+  "failedRecipients": 0,
+  "injectSeconds": 3,
+  "acceptedSeconds": 3,
+  "accepted": 2000
+}

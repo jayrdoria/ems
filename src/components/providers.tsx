@@ -15,7 +15,8 @@ export function Providers({ children }: { children: ReactNode }) {
             staleTime: 15_000,
             refetchOnWindowFocus: false,
             // Never retry client errors (validation, auth, not found).
-            retry: (count, error) => !(error instanceof ApiClientError && error.status < 500) && count < 2,
+            retry: (count, error) =>
+              !(error instanceof ApiClientError && error.status < 500) && count < 2,
           },
         },
       }),

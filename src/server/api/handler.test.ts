@@ -41,6 +41,20 @@ beforeEach(() => {
 });
 
 describe("apiRoute", () => {
+  it("403 for a cross-site mutation before any auth work", async () => {
+    getSessionUser.mockResolvedValue(admin);
+    const res = await apiRoute({ access: "user" }, async () => ({ ok: true }))(
+      new NextRequest("http://localhost/api/v1/thing", {
+        method: "POST",
+        headers: { origin: "https://evil.test", "content-type": "application/json" },
+        body: "{}",
+      }),
+      noParams,
+    );
+    expect(res.status).toBe(403);
+    expect(getSessionUser).not.toHaveBeenCalled();
+  });
+
   it("401 when not signed in", async () => {
     getSessionUser.mockResolvedValue(null);
     const res = await apiRoute({ access: "user" }, async () => ({ ok: true }))(req(), noParams);

@@ -6,6 +6,7 @@
  *   defer*        → 451 4.3.0 at RCPT            (Kumo TransientFailure, then Expiration)
  *   complain*     → 250, then an ARF report to the return path   (Kumo Feedback)
  *   oob*          → 250, then a DSN 5.1.1 to the return path     (Kumo OOB)
+ *   load*         → 250, counted only (load tests: no Mailpit copy) (Kumo Delivery)
  *   anything else → 250, copied to Mailpit for inspection        (Kumo Delivery)
  *
  * GET  :8090/stats  → counters per outcome;  POST :8090/reset → zero them.
@@ -150,7 +151,7 @@ async function afterAccept(from: string, recipients: string[], raw: string): Pro
       });
     } else {
       stats.accepted++;
-      await mailpit.sendMail({ envelope: { from, to }, raw });
+      if (!local.startsWith("load")) await mailpit.sendMail({ envelope: { from, to }, raw });
     }
   }
 }

@@ -28,7 +28,11 @@
     "worker:dev": "tsx watch --clear-screen=false workers/index.ts",
     "mock-receiver": "tsx infra/mock-receiver/server.ts",
     "mta:smoke": "tsx scripts/mta-smoke.ts",
-    "e2e:campaign": "tsx scripts/e2e-campaign.ts"
+    "e2e:campaign": "tsx scripts/e2e-campaign.ts",
+    "e2e:setup": "tsx scripts/e2e-setup.ts",
+    "check:deploy": "tsx scripts/check-deploy.ts",
+    "test:stack": "tsx tests/integration/stack-pipeline.ts",
+    "load-test": "tsx scripts/load-test.ts"
   },
   "dependencies": {
     "@node-rs/argon2": "^2.2.2",

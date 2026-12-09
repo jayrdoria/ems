@@ -9,6 +9,10 @@ export const SESSION_MAX_AGE_SECONDS = 8 * 60 * 60;
  */
 export const authConfig = {
   trustHost: true,
+  // Secure (and __Secure- prefixed) cookies whenever served over https, always in production.
+  // Shared with middleware so both read the same cookie name.
+  useSecureCookies:
+    process.env.NODE_ENV === "production" || Boolean(process.env.AUTH_URL?.startsWith("https://")),
   pages: { signIn: "/login", error: "/login" },
   session: { strategy: "jwt", maxAge: SESSION_MAX_AGE_SECONDS, updateAge: 60 * 60 },
   providers: [],

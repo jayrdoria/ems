@@ -5,6 +5,7 @@
  *
  *   printf '%s' "$PW" | docker compose exec -T app pnpm e2e:campaign --email admin@ems.test --list "Seed — Stakes"
  */
+import { cliArgs } from "@/lib/cli-args";
 import { parseArgs } from "node:util";
 
 const BASE = process.env.E2E_BASE_URL ?? "http://localhost:3000";
@@ -49,6 +50,7 @@ const mockAccepted = async () =>
 
 async function main(): Promise<void> {
   const { values } = parseArgs({
+    args: cliArgs(),
     options: {
       email: { type: "string" },
       list: { type: "string" },

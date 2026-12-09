@@ -5,7 +5,10 @@ export class ApiClientError extends Error {
     readonly status: number,
     readonly code: string,
     message: string,
-    readonly details?: { fieldErrors?: Record<string, string[]>; formErrors?: string[] } & Record<string, unknown>,
+    readonly details?: { fieldErrors?: Record<string, string[]>; formErrors?: string[] } & Record<
+      string,
+      unknown
+    >,
   ) {
     super(message);
   }
@@ -15,7 +18,10 @@ interface ErrorBody {
   error?: { code?: string; message?: string; details?: ApiClientError["details"] };
 }
 
-export async function api<T>(path: string, init: RequestInit & { json?: unknown } = {}): Promise<T> {
+export async function api<T>(
+  path: string,
+  init: RequestInit & { json?: unknown } = {},
+): Promise<T> {
   const { json, headers, ...rest } = init;
   const res = await fetch(path, {
     ...rest,
@@ -27,7 +33,12 @@ export async function api<T>(path: string, init: RequestInit & { json?: unknown 
   if (!res.ok) {
     const err = (body as ErrorBody | null)?.error;
     if (res.status === 401 && typeof window !== "undefined") window.location.assign("/login");
-    throw new ApiClientError(res.status, err?.code ?? "HTTP_ERROR", err?.message ?? `Request failed (${res.status})`, err?.details);
+    throw new ApiClientError(
+      res.status,
+      err?.code ?? "HTTP_ERROR",
+      err?.message ?? `Request failed (${res.status})`,
+      err?.details,
+    );
   }
   return body as T;
 }

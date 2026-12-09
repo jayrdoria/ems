@@ -16,6 +16,8 @@ import {
   validationError,
   type ApiErrorBody,
 } from "./errors";
+import { allowedOrigins, isCrossSiteMutation } from "@/server/security/csrf";
+import { dashboardIpAllowlist } from "@/server/security/ip-allowlist";
 import { clientIp, DEFAULT_MAX_BODY_BYTES, queryObject, readJsonBody } from "./request";
 
 export type Access = "public" | "user" | "admin";
@@ -68,6 +70,15 @@ export function apiRoute<
     let response: Response;
 
     try {
+      if (options.access !== "public") {
+        // Dashboard API only: public endpoints serve recipients and the MTA.
+        const allowlist = dashboardIpAllowlist();
+        if (allowlist && !allowlist.allows(ip)) throw notFound();
+        const origins = allowedOrigins([process.env.APP_URL, process.env.AUTH_URL]);
+        if (isCrossSiteMutation(req.method, req.headers, origins)) {
+          throw forbidden("Cross-site request refused");
+        }
+      }
       const user = options.access === "public" ? null : await getSessionUser();
       if (options.access !== "public" && !user) throw unauthenticated();
       if (options.access === "admin" && user?.role !== "ADMIN") throw forbidden();
