@@ -98,12 +98,14 @@ enum DomainStatus {
 }
 
 model SendingDomain {
-  id           String       @id @default(uuid(7)) @db.Uuid
-  name         String       @unique // lowercase, enforced by CHECK
-  dkimSelector String       @default("ems1") @map("dkim_selector")
-  status       DomainStatus @default(PENDING_DNS)
-  createdAt    DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt    DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+  id            String       @id @default(uuid(7)) @db.Uuid
+  name          String       @unique // lowercase, enforced by CHECK
+  dkimSelector  String       @default("ems1") @map("dkim_selector")
+  /// Base64 SubjectPublicKeyInfo of the signing key (the DNS `p=` value), set by `pnpm dkim:generate`.
+  dkimPublicKey String?      @map("dkim_public_key")
+  status        DomainStatus @default(PENDING_DNS)
+  createdAt     DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   pair SendingPair?
 
@@ -118,6 +120,13 @@ model SendingIp {
   pair SendingPair?
 
   @@map("sending_ip")
+}
+
+/// Why a pair is PAUSED. Only UNREACHABLE pauses may be lifted automatically (ADR-0008).
+enum PauseKind {
+  MANUAL
+  REPUTATION // complaint/bounce thresholds, warmup gate, blocklist
+  UNREACHABLE // its KumoProxy did not answer
 }
 
 enum PairStatus {
@@ -137,6 +146,7 @@ model SendingPair {
   brandId         String?    @map("brand_id") @db.Uuid // null = shared by all brands (ADR-0005)
   status          PairStatus @default(DRAFT)
   pausedReason    String?    @map("paused_reason")
+  pauseKind       PauseKind? @map("pause_kind")
   pausedAt        DateTime?  @map("paused_at") @db.Timestamptz(3)
   warmupPlanId    String?    @map("warmup_plan_id") @db.Uuid
   warmupStartedOn DateTime?  @map("warmup_started_on") @db.Date
@@ -415,6 +425,9 @@ model Campaign {
   approvedAt      DateTime?      @map("approved_at") @db.Timestamptz(3)
   startedAt       DateTime?      @map("started_at") @db.Timestamptz(3)
   completedAt     DateTime?      @map("completed_at") @db.Timestamptz(3)
+  /// Message-derived numbers (status counts, unique opens/clicks) frozen just before the
+  /// campaign's message rows are deleted by retention; read instead of the rows from then on.
+  messageStats    Json?          @map("message_stats")
   createdAt       DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt       DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
 

@@ -17,6 +17,7 @@ import { z } from "zod";
 import { env } from "../src/lib/env";
 import { rollupDays } from "../src/server/jobs/rollup";
 import { addUtcDays, utcDayStart, utcDaysBetween } from "../src/server/time";
+import { DEFAULT_WARMUP_STAGES } from "../src/server/warmup/default-plan";
 
 const SIZES = {
   small: { contacts: 2_000, campaigns: 4, recipients: 1_000 },
@@ -29,22 +30,6 @@ const argsSchema = z.object({
   campaigns: z.coerce.number().int().min(0).optional(),
   recipients: z.coerce.number().int().positive().optional(),
 });
-
-/** EMS-PLAN §3.4, using the lower bound of each range (conservative). */
-const WARMUP_STAGES: { dayFrom: number; dayTo: number | null; dailyCap: number }[] = [
-  { dayFrom: 1, dayTo: 1, dailyCap: 200 },
-  { dayFrom: 2, dayTo: 2, dailyCap: 400 },
-  { dayFrom: 3, dayTo: 3, dailyCap: 800 },
-  { dayFrom: 4, dayTo: 4, dailyCap: 1_500 },
-  { dayFrom: 5, dayTo: 5, dailyCap: 2_500 },
-  { dayFrom: 6, dayTo: 6, dailyCap: 4_000 },
-  { dayFrom: 7, dayTo: 7, dailyCap: 6_000 },
-  { dayFrom: 8, dayTo: 10, dailyCap: 8_000 },
-  { dayFrom: 11, dayTo: 14, dailyCap: 14_000 },
-  { dayFrom: 15, dayTo: 21, dailyCap: 20_000 },
-  { dayFrom: 22, dayTo: 28, dailyCap: 27_000 },
-  { dayFrom: 29, dayTo: null, dailyCap: 30_000 },
-];
 
 const BRANDS = [
   { slug: "stakes", name: "Stakes", fromName: "Stakes" },
@@ -93,7 +78,9 @@ async function seedBase() {
   });
   await prisma.$transaction([
     prisma.warmupStage.deleteMany({ where: { planId: plan.id } }),
-    prisma.warmupStage.createMany({ data: WARMUP_STAGES.map((s) => ({ ...s, planId: plan.id })) }),
+    prisma.warmupStage.createMany({
+      data: DEFAULT_WARMUP_STAGES.map((s) => ({ ...s, planId: plan.id })),
+    }),
   ]);
 
   const warmupStartedOn = addUtcDays(utcDayStart(new Date()), -3);

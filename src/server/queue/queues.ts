@@ -26,6 +26,7 @@ export const QUEUE = {
   tracking: "tracking",
   dispatch: "dispatch",
   inject: "inject",
+  probe: "probe",
 } as const;
 
 export const importJobData = z.object({ importJobId: z.string().uuid() });
@@ -43,6 +44,8 @@ export const MAINTENANCE_JOBS = [
   "health-snapshot",
   "partitions",
   "retention",
+  "blocklist",
+  "watchdog",
 ] as const;
 export type MaintenanceJob = (typeof MAINTENANCE_JOBS)[number];
 

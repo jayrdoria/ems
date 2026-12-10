@@ -1,0 +1,55 @@
+# Local proof of the production egress path (ADR-0008): KumoMTA sends through KumoProxy
+# containers with SOCKS5 auth, using config generated from the pair registry (strict mode).
+#
+#   docker compose -f docker-compose.yml -f docker-compose.proxy.yml up -d
+#   docker compose -f docker-compose.yml -f docker-compose.proxy.yml exec app pnpm mta:config --apply
+#   docker compose -f docker-compose.yml -f docker-compose.proxy.yml restart kumomta
+#   docker compose -f docker-compose.yml -f docker-compose.proxy.yml exec app pnpm mta:smoke --via-proxy
+#
+# One proxy per local stage-A pair (pairs 1–4). Back to the normal stack: `docker compose up -d`
+# (without this file) recreates kumomta, app and worker with the plain settings.
+# Needs KUMO_PROXY_USER / KUMO_PROXY_PASSWORD in .env (scripts/init-env.sh generates them).
+
+x-kumo-proxy: &kumo-proxy
+  image: ghcr.io/kumocorp/kumomta:2026.09.29-b90d8bc1
+  env_file: .env
+  entrypoint: ["/opt/kumomta/sbin/proxy-server", "--proxy-config", "/opt/ems-proxy/proxy.lua"]
+  volumes:
+    - ./infra/kumo-proxy:/opt/ems-proxy:ro
+  restart: unless-stopped
+
+services:
+  kumo-proxy-1: *kumo-proxy
+  kumo-proxy-2: *kumo-proxy
+  kumo-proxy-3: *kumo-proxy
+  kumo-proxy-4: *kumo-proxy
+
+  kumomta:
+    environment:
+      KUMO_GENERATED_DIR: /opt/kumomta/etc/generated
+      KUMO_STRICT: "true"
+    volumes:
+      - kumo_generated:/opt/kumomta/etc/generated:ro
+
+  app:
+    environment:
+      # Alerts land in Mailpit (http://localhost:8025) in this local test stack.
+      ALERT_SMTP_URL: smtp://mailpit:1025
+      ALERT_EMAIL_FROM: ems-alerts@example.test
+      ALERT_EMAIL_TO: ops@example.test
+      KUMO_CONFIG_DIR: /data/kumo-config
+      KUMO_PROXY_ADDRESS: "kumo-proxy-{number}:5000"
+      KUMO_PROXY_SOURCE_ADDRESS: "0.0.0.0"
+    volumes:
+      - kumo_generated:/data/kumo-config
+
+  worker:
+    environment:
+      ALERT_SMTP_URL: smtp://mailpit:1025
+      ALERT_EMAIL_FROM: ems-alerts@example.test
+      ALERT_EMAIL_TO: ops@example.test
+      KUMO_PROXY_ADDRESS: "kumo-proxy-{number}:5000"
+      PAIR_PROBE_ENABLED: "true"
+
+volumes:
+  kumo_generated:

@@ -359,6 +359,17 @@ export default function PairsPage() {
                         {p.pausedReason}
                       </p>
                     ) : null}
+                    {p.server ? (
+                      <p
+                        className={`mt-1 text-xs ${p.server.ok ? "text-muted-foreground" : "text-destructive font-medium"}`}
+                        title={p.server.detail ?? undefined}
+                      >
+                        {p.server.ok ? "Server reachable" : "Server unreachable"}
+                        {p.server.checkedAt
+                          ? ` · checked ${new Date(p.server.checkedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`
+                          : ""}
+                      </p>
+                    ) : null}
                   </TableCell>
                   <TableCell className="hidden md:table-cell">
                     {p.brand?.name ?? "Shared"}

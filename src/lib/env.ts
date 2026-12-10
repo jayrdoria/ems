@@ -97,6 +97,51 @@ const serverEnvSchema = z.object({
     z.string().min(32, "must be at least 32 characters"),
   ),
 
+  // DKIM private keys, one `<domain>.key` per sending domain; the volume KumoMTA signs from.
+  DKIM_KEY_DIR: z.preprocess(
+    emptyToUndefined,
+    z.string().startsWith("/").default("/data/kumo-dkim"),
+  ),
+
+  // Production DNS (ADR-0008): app domain + app server IP feed `pnpm dns:*`; optional elsewhere.
+  APP_DOMAIN: z.preprocess(
+    emptyToUndefined,
+    z.string().toLowerCase().regex(DOMAIN, "must be a domain name").optional(),
+  ),
+  APP_SERVER_IP: z.preprocess(emptyToUndefined, z.string().ip({ version: "v4" }).optional()),
+  /** DMARC aggregate reports; defaults to dmarc@<APP_DOMAIN> (D9). */
+  DMARC_RUA: z.preprocess(emptyToUndefined, z.string().email().optional()),
+  /** Cloudflare API token with Zone.DNS edit on the EMS zones (D3). */
+  DNS_PROVIDER_API_TOKEN: optionalString(),
+
+  // Alerts (D6): email through an external SMTP account, never through the sending pairs.
+  ALERT_SMTP_URL: z.preprocess(emptyToUndefined, protocolUrl(["smtp", "smtps"]).optional()),
+  ALERT_EMAIL_FROM: z.preprocess(emptyToUndefined, z.string().email().optional()),
+  ALERT_EMAIL_TO: csvList(z.string().email()),
+
+  // Pair health probe (ADR-0008): SOCKS5 greeting to each pair's KumoProxy every minute.
+  PAIR_PROBE_ENABLED: booleanFlag(false),
+  /** Where a pair's KumoProxy listens: {ip} / {number} are replaced. */
+  KUMO_PROXY_ADDRESS: z.preprocess(
+    emptyToUndefined,
+    z
+      .string()
+      .regex(/^[^\s:]+:\d{2,5}$/, "must be host:port")
+      .default("{ip}:5000"),
+  ),
+
+  // Generated KumoMTA config (ADR-0008, `pnpm mta:config`): where it is written, the source
+  // address each proxy binds ({ip} = the pair's IP) and the DKIM key path inside KumoMTA.
+  KUMO_CONFIG_DIR: z.preprocess(
+    emptyToUndefined,
+    z.string().startsWith("/").default("/data/kumo-config"),
+  ),
+  KUMO_PROXY_SOURCE_ADDRESS: z.preprocess(emptyToUndefined, z.string().min(1).default("{ip}")),
+  KUMO_DKIM_PATH: z.preprocess(
+    emptyToUndefined,
+    z.string().startsWith("/").default("/var/lib/kumo-dkim"),
+  ),
+
   // Security (phase 13): optional comma-separated IPs/CIDRs allowed to reach the dashboard.
   DASHBOARD_IP_ALLOWLIST: optionalString(),
 
@@ -106,6 +151,9 @@ const serverEnvSchema = z.object({
 });
 
 export type ServerEnv = z.infer<typeof serverEnvSchema>;
+
+/** Every key the app validates (both .env.example files must list them all). */
+export const SERVER_ENV_KEYS = Object.keys(serverEnvSchema.shape) as (keyof ServerEnv)[];
 
 export class EnvValidationError extends Error {
   constructor(readonly issues: readonly string[]) {

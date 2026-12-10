@@ -9,7 +9,8 @@
  *   load*         → 250, counted only (load tests: no Mailpit copy) (Kumo Delivery)
  *   anything else → 250, copied to Mailpit for inspection        (Kumo Delivery)
  *
- * GET  :8090/stats  → counters per outcome;  POST :8090/reset → zero them.
+ * GET  :8090/stats  → counters per outcome;  GET :8090/clients → connections per client IP;
+ * POST :8090/reset → zero both.
  */
 import { randomUUID } from "node:crypto";
 import { createServer as createHttpServer } from "node:http";
@@ -31,6 +32,9 @@ const stats: Record<Outcome, number> = {
   complaint: 0,
   oob: 0,
 };
+
+/** SMTP connections per client IP: proves mail arrived through a KumoProxy (`mta:smoke --via-proxy`). */
+const clients: Record<string, number> = {};
 
 const mailpit = createTransport({ ...MAILPIT, secure: false, ignoreTLS: true });
 const kumo = createTransport({ ...KUMO, secure: false, ignoreTLS: true, name: "mock-isp.test" });
@@ -162,6 +166,11 @@ const smtp = new SMTPServer({
   disabledCommands: ["STARTTLS", "AUTH"],
   size: MAX_MESSAGE_BYTES,
   logger: false,
+  onConnect(session, callback) {
+    const ip = session.remoteAddress.replace(/^::ffff:/, "");
+    clients[ip] = (clients[ip] ?? 0) + 1;
+    callback();
+  },
   onRcptTo(address: SMTPServerAddress, _session, callback) {
     callback(rcptOutcome(address.address) ?? undefined);
   },
@@ -185,8 +194,11 @@ smtp.listen(SMTP_PORT, "0.0.0.0", () => console.info(`mock receiver SMTP on :${S
 createHttpServer((req, res) => {
   if (req.url === "/stats" && req.method === "GET") {
     res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(stats));
+  } else if (req.url === "/clients" && req.method === "GET") {
+    res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(clients));
   } else if (req.url === "/reset" && req.method === "POST") {
     for (const key of Object.keys(stats) as Outcome[]) stats[key] = 0;
+    for (const key of Object.keys(clients)) delete clients[key];
     res.writeHead(204).end();
   } else {
     res.writeHead(404).end();

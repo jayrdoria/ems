@@ -35,3 +35,12 @@ Dataset: `pnpm db:seed -- --size large` → 300,000 contacts, 12 campaigns × 31
 | Today's raw events                   | Partition pruning (3 of 6 partitions removed), index-only scan on the current month | 0.24 ms   |
 
 Seed load time for the full dataset: 95 s, including rollups for 50 days.
+
+## Update 2026-12-10 (production retention)
+
+The app server keeps its 99 GB disk. Measured on the dev data: ≈0.5 KB per message row and ≈0.4 KB
+per event row including indexes. Production uses `EVENT_RETENTION_DAYS=30` (whole monthly partitions
+are dropped, so up to ~2 months are on disk) and `MESSAGE_RETENTION_MONTHS=6`: ≈50–60 GB at
+300k/day, leaving room for KumoMTA's spool, logs (pruned after 7 days) and images. Daily rollups are
+kept forever. Before message rows are deleted, each campaign's status counts and unique
+opens/clicks are frozen on `campaign.message_stats`, so old campaign pages keep their numbers.

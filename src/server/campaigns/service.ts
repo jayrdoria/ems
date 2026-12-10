@@ -15,6 +15,7 @@ import { cancelMtaSuspension, suspendInMta, type MtaConfig } from "@/server/mta/
 import { getSetting } from "@/server/settings/service";
 import { sendTestMessages, testSendSchema } from "@/server/mail/test-send";
 import { assertTransition, resumeTarget } from "./state";
+import { notify } from "@/server/alerts/alerts";
 
 export { testSendSchema };
 
@@ -311,6 +312,14 @@ export async function setKillSwitch(
     create: { key: KILL_SWITCH_SETTING, value, updatedById: actor.user.id },
   });
   await deps.redis.set(KILL_SWITCH_KEY, input.active ? "1" : "0");
+  await notify({
+    key: `kill-switch:${input.active ? "on" : "off"}:${value.changedAt}`,
+    severity: input.active ? "critical" : "info",
+    subject: input.active
+      ? "Kill switch ON: all sending stopped"
+      : "Kill switch off: sending resumed",
+    body: `${input.active ? "Turned on" : "Turned off"} by ${actor.user.email}${input.reason ? `: ${input.reason}` : ""}.`,
+  });
 
   const suspensionKey = "ems:mta-suspend:all";
   try {

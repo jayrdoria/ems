@@ -1,6 +1,7 @@
 import type { PrismaClient } from "@prisma/client";
 import { addUtcDays, addUtcMonths, parseUtcDay, utcDayStart } from "@/server/time";
 import { listEventPartitions, partitionIdentifier } from "./event-partitions";
+import { computeMessageStats } from "@/server/stats/campaign-summary";
 import { rollupDay } from "./rollup";
 
 export interface PartitionRetentionResult {
@@ -45,6 +46,22 @@ export async function dropExpiredEventPartitions(
   return result;
 }
 
+/**
+ * Freezes the message-derived numbers (status counts, unique opens/clicks) of every campaign
+ * that is about to lose message rows, so its page keeps showing them afterwards.
+ */
+export async function freezeExpiringCampaignStats(db: PrismaClient, cutoff: Date): Promise<number> {
+  const campaigns = await db.$queryRaw<{ id: string }[]>`
+    SELECT c.id FROM campaign c
+    WHERE c.message_stats IS NULL
+      AND EXISTS (SELECT 1 FROM message m WHERE m.campaign_id = c.id AND m.created_at < ${cutoff})`;
+  for (const { id } of campaigns) {
+    const stats = await computeMessageStats(db, id);
+    await db.campaign.update({ where: { id }, data: { messageStats: { ...stats } } });
+  }
+  return campaigns.length;
+}
+
 /** Deletes message rows created before `now - retentionMonths`, in batches. Returns the count. */
 export async function deleteExpiredMessages(
   db: PrismaClient,
@@ -55,6 +72,7 @@ export async function deleteExpiredMessages(
   }: { now?: Date; retentionMonths: number; batchSize?: number },
 ): Promise<number> {
   const cutoff = addUtcMonths(utcDayStart(now), -retentionMonths);
+  await freezeExpiringCampaignStats(db, cutoff);
   let total = 0;
   for (;;) {
     const deleted = await db.$executeRaw`

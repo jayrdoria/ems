@@ -1,4 +1,5 @@
-import type { MessageStatus, PrismaClient } from "@prisma/client";
+import type { MessageStatus, Prisma, PrismaClient } from "@prisma/client";
+import { z } from "zod";
 import { formatUtcDay, utcDayStart } from "@/server/time";
 
 export interface CampaignSummary {
@@ -95,6 +96,61 @@ function addCounters(x: Counters, y: Counters): Counters {
 
 const ratio = (part: number, whole: number) => (whole > 0 ? part / whole : 0);
 
+/** The only campaign numbers that need message rows; frozen before retention deletes them. */
+export interface MessageStats {
+  byStatus: Record<MessageStatus, number>;
+  recipients: number;
+  uniqueOpens: number;
+  uniqueClicks: number;
+}
+
+const messageStatsSchema = z.object({
+  byStatus: z.record(z.number()),
+  recipients: z.number(),
+  uniqueOpens: z.number(),
+  uniqueClicks: z.number(),
+});
+
+/** Status counts and unique opens/clicks from the campaign's message rows. */
+export async function computeMessageStats(
+  db: Pick<PrismaClient, "$queryRaw"> | Prisma.TransactionClient,
+  campaignId: string,
+): Promise<MessageStats> {
+  const rows = await db.$queryRaw<
+    { status: MessageStatus; n: bigint; opened: bigint; clicked: bigint }[]
+  >`
+    SELECT status, count(*) AS n, count(first_opened_at) AS opened, count(first_clicked_at) AS clicked
+    FROM message WHERE campaign_id = ${campaignId}::uuid
+    GROUP BY status`;
+  const stats: MessageStats = {
+    byStatus: { ...EMPTY_STATUS },
+    recipients: 0,
+    uniqueOpens: 0,
+    uniqueClicks: 0,
+  };
+  for (const row of rows) {
+    stats.byStatus[row.status] = Number(row.n);
+    stats.recipients += Number(row.n);
+    stats.uniqueOpens += Number(row.opened);
+    stats.uniqueClicks += Number(row.clicked);
+  }
+  return stats;
+}
+
+/** Frozen stats when retention already removed (some of) the campaign's message rows. */
+async function frozenMessageStats(
+  db: PrismaClient,
+  campaignId: string,
+): Promise<MessageStats | null> {
+  const campaign = await db.campaign.findUnique({
+    where: { id: campaignId },
+    select: { messageStats: true },
+  });
+  const parsed = messageStatsSchema.safeParse(campaign?.messageStats);
+  if (!parsed.success) return null;
+  return { ...parsed.data, byStatus: { ...EMPTY_STATUS, ...parsed.data.byStatus } };
+}
+
 /**
  * Campaign totals = rollups for every day before today + raw events for today only
  * (daily_stat for today is not final). Unique opens/clicks come from message columns
@@ -108,11 +164,10 @@ export async function getCampaignSummary(
   const todayStart = utcDayStart(now);
   const today = formatUtcDay(todayStart);
 
-  const [statusRows, rolled, live] = await Promise.all([
-    db.$queryRaw<{ status: MessageStatus; n: bigint; opened: bigint; clicked: bigint }[]>`
-      SELECT status, count(*) AS n, count(first_opened_at) AS opened, count(first_clicked_at) AS clicked
-      FROM message WHERE campaign_id = ${campaignId}::uuid
-      GROUP BY status`,
+  const [messageStats, rolled, live] = await Promise.all([
+    frozenMessageStats(db, campaignId).then(
+      (frozen) => frozen ?? computeMessageStats(db, campaignId),
+    ),
     db.$queryRaw<CounterRow[]>`
       SELECT sum(injected) AS injected, sum(delivered) AS delivered, sum(deferred) AS deferred,
              sum(bounce_hard) AS bounce_hard, sum(bounce_soft) AS bounce_soft,
@@ -137,16 +192,7 @@ export async function getCampaignSummary(
       WHERE campaign_id = ${campaignId}::uuid AND occurred_at >= ${todayStart}`,
   ]);
 
-  const byStatus = { ...EMPTY_STATUS };
-  let recipients = 0;
-  let uniqueOpens = 0;
-  let uniqueClicks = 0;
-  for (const row of statusRows) {
-    byStatus[row.status] = Number(row.n);
-    recipients += Number(row.n);
-    uniqueOpens += Number(row.opened);
-    uniqueClicks += Number(row.clicked);
-  }
+  const { byStatus, recipients, uniqueOpens, uniqueClicks } = messageStats;
 
   const totals = addCounters(toCounters(rolled[0]), toCounters(live[0]));
 

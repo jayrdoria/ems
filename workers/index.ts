@@ -1,7 +1,8 @@
 /**
  * Background worker (own Compose service, same image as the app — D4).
  * - imports:     CSV imports (phase 5)
- * - maintenance: rollups, event partitions, retention on a schedule (ADR-0006)
+ * - maintenance: rollups, event partitions, retention, blocklists, watchdog on a schedule (ADR-0006)
+ * - probe:       every pair's KumoProxy once a minute (ADR-0008), when PAIR_PROBE_ENABLED
  */
 import { Queue, Worker, type Job } from "bullmq";
 import { prisma } from "@/lib/db";
@@ -31,6 +32,15 @@ import {
 } from "@/server/queue/queues";
 import { addUtcDays, formatUtcDay, utcDayStart } from "@/server/time";
 import { runHealthSnapshot } from "@/server/warmup/snapshot";
+import { notify } from "@/server/alerts/alerts";
+import { runBlocklistCheck } from "@/server/health/blocklist";
+import {
+  markInjected,
+  markReportReceived,
+  readFirstUnreported,
+  watchdogAlerts,
+} from "@/server/health/watchdog";
+import { runPairProbe } from "@/server/pairs/probe";
 
 /** Cron patterns are UTC (the worker container runs in UTC). */
 const SCHEDULES: Record<MaintenanceJob, string> = {
@@ -39,6 +49,22 @@ const SCHEDULES: Record<MaintenanceJob, string> = {
   "rollup-today": "*/5 * * * *", // every 5 min: keep today's dashboard numbers fresh
   "health-snapshot": "30 0 * * *", // 00:30 daily: yesterday's pair health + warmup gates
   retention: "0 3 * * *", // 03:00 daily: drop old partitions, delete old messages
+  blocklist: "25 0 * * *", // 00:25 daily: blocklist status feeds the 00:30 warmup gates
+  watchdog: "*/5 * * * *", // every 5 min: silent MTA reports, inject backlog
+};
+
+let injectStats: Queue | null = null;
+/** One shared handle for reading the inject backlog (a new Queue per run would leak connections). */
+const injectQueueForStats = () =>
+  (injectStats ??= new Queue(QUEUE.inject, { connection: bullConnection() }));
+
+const mtaConfig = () => {
+  const config = env();
+  return {
+    url: config.MTA_INJECT_URL,
+    user: config.MTA_INJECT_USER,
+    password: config.MTA_INJECT_PASSWORD,
+  };
 };
 
 async function runMaintenance(job: Job): Promise<unknown> {
@@ -54,18 +80,25 @@ async function runMaintenance(job: Job): Promise<unknown> {
     case "health-snapshot":
       return {
         results: await runHealthSnapshot(
-          {
-            db: prisma,
-            redis: redis(),
-            mta: {
-              url: config.MTA_INJECT_URL,
-              user: config.MTA_INJECT_USER,
-              password: config.MTA_INJECT_PASSWORD,
-            },
-          },
+          { db: prisma, redis: redis(), mta: mtaConfig() },
           formatUtcDay(addUtcDays(today, -1)),
         ),
       };
+    case "blocklist":
+      return {
+        results: await runBlocklistCheck({ db: prisma }, formatUtcDay(addUtcDays(today, -1))),
+      };
+    case "watchdog": {
+      const alerts = watchdogAlerts({
+        now: Date.now(),
+        firstUnreported: await readFirstUnreported(redis()),
+        injectBacklog: await injectQueueForStats()
+          .getWaitingCount()
+          .catch(() => 0),
+      });
+      for (const alert of alerts) await notify(alert);
+      return { alerts: alerts.map((a) => a.key) };
+    }
     case "retention": {
       const partitions = await dropExpiredEventPartitions(prisma, {
         retentionDays: config.EVENT_RETENTION_DAYS,
@@ -120,11 +153,7 @@ async function main(): Promise<void> {
   );
 
   // Injectors: many jobs in parallel, one HTTP request per message (D10 B).
-  const mta = {
-    url: config.MTA_INJECT_URL,
-    user: config.MTA_INJECT_USER,
-    password: config.MTA_INJECT_PASSWORD,
-  };
+  const mta = mtaConfig();
   const inject = new Worker(
     QUEUE.inject,
     async (job) =>
@@ -140,6 +169,9 @@ async function main(): Promise<void> {
       ),
     { connection, concurrency: config.INJECT_CONCURRENCY },
   );
+  inject.on("completed", (_job, result: { injected?: number } | undefined) => {
+    if (result?.injected) void markInjected(redis()).catch(() => undefined);
+  });
   inject.on("failed", (job, err) => {
     if (!job || job.attemptsMade < INJECT_JOB_OPTIONS.attempts) return;
     // Out of retries (MTA down ~10 min): hand the messages back to the dispatcher.
@@ -162,12 +194,38 @@ async function main(): Promise<void> {
       ),
     { connection, concurrency: 4 },
   );
+  mtaEvents.on("completed", () => void markReportReceived(redis()).catch(() => undefined));
   const tracking = new Worker(
     QUEUE.tracking,
     async (job) =>
       processTrackingHit({ db: prisma, redis: redis() }, trackingJobData.parse(job.data)),
     { connection, concurrency: 8 },
   );
+
+  // Pair probe (ADR-0008): off locally, where seed pairs use TEST-NET IPs nobody answers on.
+  const probeQueue = new Queue(QUEUE.probe, { connection });
+  let probe: Worker | null = null;
+  if (config.PAIR_PROBE_ENABLED) {
+    await probeQueue.upsertJobScheduler(
+      "probe",
+      { every: 60_000 },
+      { name: "probe", opts: { removeOnComplete: 20, removeOnFail: 50 } },
+    );
+    probe = new Worker(
+      QUEUE.probe,
+      async () =>
+        runPairProbe({
+          db: prisma,
+          redis: redis(),
+          mta,
+          proxyAddress: config.KUMO_PROXY_ADDRESS,
+        }),
+      { connection, concurrency: 1 },
+    );
+    probe.on("failed", (job, err) => logger.error("pair probe failed", { id: job?.id, err }));
+  } else {
+    await probeQueue.removeJobScheduler("probe");
+  }
 
   for (const worker of [imports, maintenance, inject, mtaEvents]) {
     worker.on("completed", (job, result) =>
@@ -196,6 +254,9 @@ async function main(): Promise<void> {
       inject.close(),
       mtaEvents.close(),
       tracking.close(),
+      probe?.close(),
+      injectStats?.close(),
+      probeQueue.close(),
     ]);
     await prisma.$disconnect();
     process.exit(0);

@@ -1,8 +1,9 @@
-import type { PrismaClient } from "@prisma/client";
+import type { PauseKind, PrismaClient } from "@prisma/client";
 import type Redis from "ioredis";
 import { logger } from "@/lib/logger";
 import { audit } from "@/server/audit";
-import { suspendInMta, type MtaConfig } from "@/server/mta/client";
+import { notify, type Alerter } from "@/server/alerts/alerts";
+import { cancelMtaSuspension, suspendInMta, type MtaConfig } from "@/server/mta/client";
 
 /**
  * Live per-pair health for the current UTC day (EMS-PLAN §14), in Redis hashes:
@@ -68,13 +69,19 @@ export function healthVerdict(c: HealthCounts): string | null {
 export const pairSuspensionKey = (pairId: string) => `ems:mta-suspend:tenant:${pairId}`;
 
 export async function pausePair(
-  deps: { db: PrismaClient; mta: MtaConfig | null; redis?: Redis },
+  deps: { db: PrismaClient; mta: MtaConfig | null; redis?: Redis; alert?: Alerter },
   pairId: string,
   reason: string,
+  kind: Exclude<PauseKind, "MANUAL"> = "REPUTATION",
 ): Promise<boolean> {
   const updated = await deps.db.sendingPair.updateMany({
     where: { id: pairId, status: "ACTIVE" },
-    data: { status: "PAUSED", pausedReason: `auto: ${reason}`, pausedAt: new Date() },
+    data: {
+      status: "PAUSED",
+      pausedReason: `auto: ${reason}`,
+      pausedAt: new Date(),
+      pauseKind: kind,
+    },
   });
   if (!updated.count) return false;
   const pair = await deps.db.sendingPair.findUniqueOrThrow({ where: { id: pairId } });
@@ -82,9 +89,22 @@ export async function pausePair(
     action: "pair.auto_pause",
     entityType: "sending_pair",
     entityId: pairId,
-    metadata: { reason, number: pair.number },
+    metadata: { reason, number: pair.number, kind },
   });
-  logger.warn("sending pair paused automatically", { pairId, number: pair.number, reason });
+  logger.warn("sending pair paused automatically", { pairId, number: pair.number, reason, kind });
+  await (deps.alert ?? notify)({
+    key: `pair-paused:${pairId}:${Date.now()}`, // one email per pause event
+    severity: "critical",
+    subject: `Pair ${pair.number} (${pair.hostname}) paused: ${reason}`,
+    body:
+      kind === "UNREACHABLE"
+        ? `Pair ${pair.number} stopped answering. Its new recipients go to the other pairs; mail already queued waits in KumoMTA.
+EMS resumes it by itself once its server has answered for 10 minutes.
+Runbook: docs/runbooks/proxy-unreachable.md`
+        : `Pair ${pair.number} was paused automatically: ${reason}.
+It stays paused until an admin resumes it (Admin → Pairs).
+Runbooks: docs/runbooks/complaint-spike.md, docs/runbooks/blocklist-hit.md`,
+  });
   if (deps.mta) {
     try {
       const id = await suspendInMta(
@@ -102,4 +122,19 @@ export async function pausePair(
     }
   }
   return true;
+}
+
+/** Lifts the KumoMTA suspension stored for a pair, if any. Never throws. */
+export async function liftPairSuspension(
+  deps: { redis: Redis; mta: MtaConfig | null },
+  pairId: string,
+): Promise<void> {
+  const id = await deps.redis.get(pairSuspensionKey(pairId));
+  if (!id || !deps.mta) return;
+  try {
+    await cancelMtaSuspension(deps.mta, id);
+    await deps.redis.del(pairSuspensionKey(pairId));
+  } catch (err) {
+    logger.error("could not lift MTA suspension for pair", { pairId, err });
+  }
 }

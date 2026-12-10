@@ -1,0 +1,177 @@
+#!/usr/bin/env bash
+# Deploy one release of EMS on the app server (called by GitHub Actions over SSH, or by hand).
+#
+#   echo "$GHCR_TOKEN" | sudo /opt/ems/bin/ems-deploy <git sha>     (token: read-only, this run only)
+#   sudo /opt/ems/bin/ems-deploy --rollback                         back to the previous release
+#
+# Steps: pull images → unpack the release's deploy/ + infra/ → check:deploy → database backup →
+# migrations → KumoMTA + Nginx config → switch containers → health check. Any failure after the
+# switch puts the previous release back and sends an alert. Migrations are never reverted, so
+# every migration must keep working with the previous release (expand first, remove later).
+set -euo pipefail
+
+EMS_ROOT=${EMS_ROOT:-/opt/ems}
+ENV_FILE="$EMS_ROOT/.env"
+RELEASES="$EMS_ROOT/releases"
+BACKUPS="$EMS_ROOT/backups"
+KEEP_RELEASES=5
+KEEP_BACKUPS=5
+
+log() { printf '%s  %s\n' "$(date -u +%H:%M:%S)" "$*"; }
+die() { log "FAILED: $*"; exit 1; }
+
+[ "$(id -u)" = 0 ] || die "run as root (sudo)"
+[ -f "$ENV_FILE" ] || die "$ENV_FILE is missing (copy deploy/.env.production.example and fill it in)"
+set -a
+# shellcheck disable=SC1090
+. "$ENV_FILE"
+set +a
+: "${EMS_IMAGE_PREFIX:?EMS_IMAGE_PREFIX is not set in $ENV_FILE}"
+APP_HOST=$(printf '%s' "${APP_URL:?}" | sed -E 's#^https?://([^/:]+).*#\1#')
+
+compose_for() { # <release dir> <tag> <args...>
+  local dir=$1 tag=$2
+  shift 2
+  EMS_TAG=$tag EMS_INFRA_DIR="$EMS_ROOT/infra" \
+    docker compose --env-file "$ENV_FILE" -f "$dir/deploy/compose.prod.yml" "$@"
+}
+current_tag() { [ -f "$EMS_ROOT/current/TAG" ] && cat "$EMS_ROOT/current/TAG" || true; }
+
+# Copy the release's KumoMTA + KumoProxy policies to the stable path the containers mount.
+# Copied in place (same files, new contents), never by swapping the folder: a container keeps
+# the folder it was started with, so a swap would leave KumoMTA reading (or failing on) the old one.
+sync_infra() {
+  mkdir -p "$EMS_ROOT/infra"
+  cp -R "$1/infra/." "$EMS_ROOT/infra/"
+}
+
+health_check() { # <release dir> <tag>
+  local dir=$1 tag=$2 i
+  for i in $(seq 1 30); do
+    if compose_for "$dir" "$tag" exec -T web wget -qO- http://127.0.0.1:3000/api/health >/dev/null 2>&1; then
+      break
+    fi
+    [ "$i" = 30 ] && { log "web /api/health did not answer within 90 s"; return 1; }
+    sleep 3
+  done
+  compose_for "$dir" "$tag" exec -T nginx nginx -t >/dev/null 2>&1 || { log "nginx -t failed"; return 1; }
+  if [ -f "/etc/letsencrypt/live/$APP_HOST/fullchain.pem" ]; then
+    # EMS_HEALTH_CURL_OPTS: extra curl flags for tests only (e.g. -k for a self-signed test cert)
+    local opts=()
+    read -r -a opts <<<"${EMS_HEALTH_CURL_OPTS:-}"
+    curl -fsS "${opts[@]}" --max-time 10 --resolve "$APP_HOST:443:127.0.0.1" "https://$APP_HOST/api/health" >/dev/null \
+      || { log "https://$APP_HOST/api/health through Nginx failed"; return 1; }
+    curl -fsS "${opts[@]}" --max-time 10 --resolve "$APP_HOST:443:127.0.0.1" -o /dev/null "https://$APP_HOST/login" \
+      || { log "https://$APP_HOST/login through Nginx failed"; return 1; }
+  fi
+  local running
+  running=$(compose_for "$dir" "$tag" ps --status running --services)
+  grep -qx worker <<<"$running" || { log "worker is not running"; return 1; }
+  grep -qx kumomta <<<"$running" || { log "kumomta is not running"; return 1; }
+}
+
+alert() { # <severity> <subject> ; body on stdin
+  local tag
+  tag=$(current_tag)
+  [ -n "$tag" ] || return 0
+  compose_for "$EMS_ROOT/current" "$tag" run --rm -T ops pnpm -s alert:send \
+    --key "deploy:$(date -u +%s)" --severity "$1" --subject "$2" || true
+}
+
+switch_to() { # <tag>  (release dir already unpacked)
+  local tag=$1 dir="$RELEASES/$1"
+  sync_infra "$dir"
+  ln -sfn "$dir" "$EMS_ROOT/current.new" && mv -Tf "$EMS_ROOT/current.new" "$EMS_ROOT/current"
+  compose_for "$dir" "$tag" up -d --remove-orphans web worker kumomta kumo-proxy postgres redis nginx
+  # Rewrites the generated files if needed and makes KumoMTA reload policy + config now.
+  compose_for "$dir" "$tag" run --rm -T ops pnpm -s mta:config --apply >/dev/null || true
+  compose_for "$dir" "$tag" exec -T nginx nginx -s reload >/dev/null 2>&1 || true
+}
+
+# ---------------------------------------------------------------------------------------------
+if [ "${1:-}" = "--rollback" ]; then
+  # shellcheck disable=SC2010 # release dirs are named by commit SHA only
+  prev=$(ls -1t "$RELEASES" 2>/dev/null | grep -E '^[0-9a-f]{7,40}$' | grep -vx "$(current_tag)" | head -1 || true)
+  [ -n "$prev" ] || die "no previous release to roll back to"
+  log "rolling back $(current_tag) → $prev"
+  switch_to "$prev"
+  health_check "$RELEASES/$prev" "$prev" || die "previous release $prev is not healthy either: check 'ems logs'"
+  log "rolled back to $prev"
+  exit 0
+fi
+
+TAG=${1:-}
+[[ "$TAG" =~ ^[0-9a-f]{7,40}$ ]] || die "usage: ems-deploy <git sha> | --rollback"
+PREV=$(current_tag)
+DIR="$RELEASES/$TAG"
+log "deploying $TAG (live now: ${PREV:-nothing})"
+
+# 1. Images. A registry token may come on stdin (GitHub Actions' short-lived one); never stored.
+if [ ! -t 0 ]; then
+  read -r GHCR_TOKEN || true
+  if [ -n "${GHCR_TOKEN:-}" ]; then
+    printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "${GHCR_USER:-github-actions}" --password-stdin >/dev/null
+    trap 'docker logout ghcr.io >/dev/null 2>&1 || true' EXIT
+  fi
+  unset GHCR_TOKEN
+fi
+for image in "$EMS_IMAGE_PREFIX-web:$TAG" "$EMS_IMAGE_PREFIX-ops:$TAG"; do
+  # A SHA tag never changes, so an image already here is the right one.
+  docker image inspect "$image" >/dev/null 2>&1 || docker pull -q "$image" >/dev/null || die "could not pull $image"
+done
+log "images ready"
+
+# 2. Unpack the release files (compose file, policies, scripts) from the ops image.
+rm -rf "$DIR.tmp" && mkdir -p "$DIR.tmp"
+cid=$(docker create "$EMS_IMAGE_PREFIX-ops:$TAG")
+docker cp "$cid:/app/deploy" "$DIR.tmp/deploy"
+docker cp "$cid:/app/infra" "$DIR.tmp/infra"
+docker rm "$cid" >/dev/null
+echo "$TAG" >"$DIR.tmp/TAG"
+rm -rf "$DIR" && mv "$DIR.tmp" "$DIR"
+log "release files unpacked to $DIR"
+
+# 3. Environment gate (Google SSO only, https, secrets, topology). Nothing has changed yet.
+compose_for "$DIR" "$TAG" up -d postgres redis
+compose_for "$DIR" "$TAG" run --rm -T ops pnpm -s check:deploy || die "check:deploy refused this environment (nothing was changed)"
+
+# 4. Backup, then migrations.
+mkdir -p "$BACKUPS"
+backup="$BACKUPS/pre-$TAG-$(date -u +%Y%m%dT%H%M%SZ).dump"
+compose_for "$DIR" "$TAG" exec -T postgres sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc' >"$backup" \
+  || die "database backup failed (nothing was changed)"
+chmod 600 "$backup"
+# shellcheck disable=SC2012 # names are generated above (pre-<sha>-<timestamp>.dump)
+ls -1t "$BACKUPS"/pre-*.dump 2>/dev/null | tail -n +$((KEEP_BACKUPS + 1)) | xargs -r rm -f
+log "database backed up to $backup"
+compose_for "$DIR" "$TAG" run --rm -T ops pnpm exec prisma migrate deploy || die "migration failed (the live release is unchanged; backup: $backup)"
+log "migrations applied"
+
+# 5. Config from the pair registry, then switch.
+compose_for "$DIR" "$TAG" run --rm -T ops pnpm -s mta:config --apply >/dev/null 2>&1 || true # KumoMTA reload may fail before the first start
+compose_for "$DIR" "$TAG" run --rm -T ops pnpm -s nginx:config --apply >/dev/null
+switch_to "$TAG"
+log "containers switched to $TAG"
+
+# 6. Health check; roll back on failure.
+if ! health_check "$DIR" "$TAG"; then
+  if [ -n "$PREV" ] && [ -d "$RELEASES/$PREV" ]; then
+    log "health check failed: rolling back to $PREV"
+    switch_to "$PREV"
+    health_check "$RELEASES/$PREV" "$PREV" || log "the previous release is not healthy either"
+    printf 'Deploy of %s failed its health check and was rolled back to %s.\nCheck: ems logs web\n' "$TAG" "$PREV" \
+      | alert critical "Deploy failed and was rolled back"
+  fi
+  die "health check failed for $TAG"
+fi
+
+# 7. Tidy up: keep the last releases and their images.
+# shellcheck disable=SC2012 # release dirs are named by commit SHA only
+ls -1t "$RELEASES" | tail -n +$((KEEP_RELEASES + 1)) | while read -r old; do
+  rm -rf "${RELEASES:?}/$old"
+  docker rmi "$EMS_IMAGE_PREFIX-web:$old" "$EMS_IMAGE_PREFIX-ops:$old" >/dev/null 2>&1 || true
+done
+# Keep the server's own copies of the deploy commands current (install replaces the file, so the
+# copy of this script that is running now is not disturbed).
+for f in ems ems-deploy ems-deploy-ssh; do install -m 0755 "$DIR/deploy/bin/$f" "$EMS_ROOT/bin/$f"; done
+log "deployed $TAG"

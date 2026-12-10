@@ -1,0 +1,112 @@
+name: Deploy
+
+# Every push to main: CI → build the web + ops images → push to GHCR → deploy to the app server.
+# Nothing happens until the repository variable DEPLOY_ENABLED is "true" (set it after the server
+# is set up: docs/runbooks/deploy.md). Run it by hand (Actions → Deploy → Run workflow) to deploy
+# a given commit again, e.g. to roll back.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: "Full commit SHA to deploy (empty = the selected branch's latest commit)"
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+# One deploy at a time; a newer push waits instead of cancelling a deploy halfway.
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+
+  build:
+    name: Build images
+    needs: ci
+    if: vars.DEPLOY_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      sha: ${{ steps.meta.outputs.sha }}
+      prefix: ${{ steps.meta.outputs.prefix }}
+    steps:
+      - id: meta
+        name: Image names
+        env:
+          SHA: ${{ inputs.sha || github.sha }}
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          [[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::sha must be a full 40-character commit SHA"; exit 1; }
+          echo "sha=$SHA" >> "$GITHUB_OUTPUT"
+          echo "prefix=ghcr.io/${OWNER,,}/ems" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ steps.meta.outputs.sha }}
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: web image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          target: web
+          push: true
+          tags: ${{ steps.meta.outputs.prefix }}-web:${{ steps.meta.outputs.sha }}
+          cache-from: type=gha,scope=web
+          cache-to: type=gha,scope=web,mode=max
+      - name: ops image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          target: ops
+          push: true
+          tags: ${{ steps.meta.outputs.prefix }}-ops:${{ steps.meta.outputs.sha }}
+          cache-from: type=gha,scope=ops
+          cache-to: type=gha,scope=ops,mode=max
+
+  deploy:
+    name: Deploy to the app server
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # Environment "production": restrict it to the main branch in Settings → Environments.
+    environment: production
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - name: SSH key
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
+      # The server's deploy key can only run /opt/ems/bin/ems-deploy-ssh, which runs ems-deploy
+      # for this SHA. The job's own short-lived token goes over stdin so the server can pull the
+      # images; it is never stored there.
+      - name: Deploy
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          HOST: ${{ secrets.DEPLOY_HOST }}
+          SHA: ${{ needs.build.outputs.sha }}
+        run: |
+          printf '%s\n' "$TOKEN" | ssh -i ~/.ssh/deploy_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+            -o ServerAliveInterval=30 "deploy@$HOST" "$SHA"
+      - name: Remove the key
+        if: always()
+        run: rm -f ~/.ssh/deploy_key

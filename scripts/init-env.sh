@@ -24,6 +24,7 @@ sed \
   -e "s|^MTA_INJECT_PASSWORD=.*|MTA_INJECT_PASSWORD=$(rand 24)|" \
   -e "s|^MTA_WEBHOOK_SECRET=.*|MTA_WEBHOOK_SECRET=$(rand 32)|" \
   -e "s|^TOKEN_SIGNING_SECRET=.*|TOKEN_SIGNING_SECRET=$(rand 48)|" \
+  -e "s|^KUMO_PROXY_PASSWORD=.*|KUMO_PROXY_PASSWORD=$(rand 24)|" \
   -e "s|^ADMIN_EMAILS=.*|ADMIN_EMAILS=$ADMIN|" \
   .env.example > .env
 echo "Created .env (admin: $ADMIN). Secrets are random and local to this machine."

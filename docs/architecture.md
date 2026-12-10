@@ -1,34 +1,34 @@
 # EMS architecture
 
-Status: draft for the local build (ticket `2026-12-02-ems-local-build`). Source of requirements: `EMS-PLAN.md`.
+Status: local build done; production topology per ADR-0008 (2026-12-10). Source of requirements: `EMS-PLAN.md`.
 KumoMTA facts below were checked against `kumod 2026.09.29-b90d8bc1` (image + shipped `policy-extras`) and the upstream source/docs on 2026-12-02. Items marked **verify in phase 7** are documented but not yet exercised.
 
 ## 1. Topology
 
+Production (ADR-0008): the app server (82.192.91.39) runs everything stateful plus the only KumoMTA;
+every server runs KumoProxy, which only opens the outbound SMTP connection from its own IP.
+
 ```
  Admin / operator (browser, Google SSO)
-        │ HTTPS
+        │ HTTPS app.<app domain>
         ▼
- ┌──────────────────────── app host (1 server, deployment domain) ────────────────────────┐
- │  Next.js app  (UI + /api/v1 + public tracking/unsubscribe + MTA webhook)               │
- │      │                         │                                                       │
- │      ├── PostgreSQL 16  ◄──────┤  (contacts, campaigns, messages, events partitioned)  │
- │      │                         │                                                       │
- │      └── Redis 7 (BullMQ queues, rate limits, cap counters, kill switch flag)          │
- │              │                                                                         │
- │  workers (same image, own service): import · dispatch · inject · events · rollup       │
- └──────────────┼─────────────────────────────────────────────────────────────▲───────────┘
-                │ POST /api/inject/v1 (HTTPS + Basic auth, IP allowlist)       │ log-hook POST
-                ▼                                                              │ (signed, batched)
- ┌──── 10 sending servers: KumoMTA node per pair (1 IP + 1 domain) ────────────┴───────────┐
- │  tenant = pair → egress pool (1 source: IP + EHLO mailN.<domain>) · DKIM per domain     │
- │  bounce.<domain> MX → node: OOB DSN parsing (log_oob) + ARF parsing (log_arf)           │
- └──────────────┬──────────────────────────────────────────────────────────────────────────┘
-                ▼ SMTP :25
-            Recipients (Gmail / Outlook / Yahoo …)
-                │ open pixel / click / unsubscribe (HTTPS)
-                ▼
-         track.<sendingdomain>  →  app host (D-12)
+ ┌──────────────────── app server .39 (Docker Compose, Nginx + TLS) ───────────────────────┐
+ │  Next.js app (UI + /api/v1 + public tracking/unsubscribe + MTA webhook)                 │
+ │  worker (import · dispatch · inject · events · rollup · pair probe · alerts)            │
+ │  PostgreSQL 16 · Redis 7 (queues, rate limits, cap counters, kill switch)               │
+ │  KumoMTA (internal network only for HTTP inject/admin; :25 inbound for bounces/ARF)     │
+ │    tenant = pair → pool → source: SOCKS5 via the pair's KumoProxy, source IP + EHLO     │
+ └─────────────┬───────────────────────────────────────────────────────────▲───────────────┘
+               │ SOCKS5 (auth, firewall: app server only)                   │ bounce.<domain> MX
+               ▼                                                            │ (DSN + ARF)
+ ┌──── KumoProxy on .30 … .39 (one per pair; pair 10 = .39 kept in reserve) ┴───────────────┐
+ │  connects from its own IP; PTR mail<N>.<domain>                                          │
+ └─────────────┬────────────────────────────────────────────────────────────────────────────┘
+               ▼ SMTP :25 (STARTTLS end to end, kumod ↔ recipient MX)
+           Recipients (Gmail / Outlook / Yahoo …)
+               │ open pixel / click / unsubscribe (HTTPS)
+               ▼
+        track.<sending domain>  →  app server (D-12)
 ```
 
 Local (`docker compose`): `app`, `worker`, `postgres`, `redis`, `mailpit`, `kumomta` (one container, 2 egress sources standing in for 2 pairs), `mock-receiver` (SMTP sink that returns accept / hard bounce / soft bounce / defer / complaint by address pattern). Kumo routes all mail to the mock receiver or Mailpit via `routing_domain`, with `enable_tls = "OpportunisticInsecure"`.
@@ -61,7 +61,7 @@ Local (`docker compose`): `app`, `worker`, `postgres`, `redis`, `mailpit`, `kumo
 - **Correlation:** EMS `Message.id` travels as per-recipient `metadata` (→ Kumo meta `extra`) **and** as header `X-EMS-ID` (opaque, signed). The log hook captures both. For ARF, Kumo's supplemental trace header (`X-KumoRef`) is parsed back automatically.
 - **Events:** custom log hook (`log_hooks:new` with `batch_size`), POSTing JSON batches to the app with an auth header. 2xx = done, non-2xx = Kumo retries (1m → 20m backoff).
 - **Control:** `POST /api/admin/suspend/v1` with `tenant` (pause a pair), `campaign` (pause a campaign) or nothing (everything = kill switch), with a duration. Admin bounce API for cancel.
-- **Auth to Kumo HTTP:** `trusted_hosts` (CIDR) + `http_server_validate_auth_basic` (credentials from env). In production also TLS and a firewall allowlist for the app host IP.
+- **Auth to Kumo HTTP:** `trusted_hosts` (CIDR) + `http_server_validate_auth_basic` (credentials from env). In production the HTTP listener is only on the internal Docker network (never published), so only the app and worker containers can reach it.
 
 ## 4. Dispatch rule (see ADR-0005)
 
@@ -88,9 +88,9 @@ Local (`docker compose`): `app`, `worker`, `postgres`, `redis`, `mailpit`, `kumo
 
 ## 7. Environments
 
-|                               | Local                                                 | Production (EMS-PLAN phase 10)                                                           |
-| ----------------------------- | ----------------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| App, workers, Postgres, Redis | Compose on the dev machine                            | app host (TBD: .40 is unavailable — one of .30–.39 or a separate VPS) behind Nginx + TLS |
-| MTA                           | 1 Kumo container, 2 sources, delivers to mock/Mailpit | 1 Kumo node per sending server (.30–.39)                                                 |
-| DNS / PTR / DKIM              | test keys, `.test` domains                            | real domains (OQ-1)                                                                      |
-| Inbound bounces/FBL           | mock receiver posts synthetic DSN/ARF to Kumo         | `bounce.<domain>` MX → node                                                              |
+|                               | Local                                                 | Production (ADR-0008)                                                                  |
+| ----------------------------- | ----------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| App, workers, Postgres, Redis | Compose on the dev machine                            | app server .39, `deploy/compose.prod.yml`, behind Nginx + TLS                          |
+| MTA                           | 1 Kumo container, 4 sources, delivers to mock/Mailpit | 1 central Kumo on .39; egress through KumoProxy on .30–.39 (pair 10 on .39 in reserve) |
+| DNS / PTR / DKIM              | test keys, `.test` domains                            | Cloudflare DNS (generated by `pnpm dns:*`), PTR in the Leaseweb portal                 |
+| Inbound bounces/FBL           | mock receiver posts synthetic DSN/ARF to Kumo         | `bounce.<domain>` MX → `mx.<app domain>` → central Kumo :25                            |

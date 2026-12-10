@@ -54,3 +54,8 @@ Two pitfalls found and fixed (keep them in mind for production):
 
 1. A custom log hook's `send_batch` **must return a string** (the disposition). Returning nothing makes Kumo treat every successful POST as a failure and re-send the batch (duplicate events).
 2. In `listener_domains.toml`, `log_oob = true` / `log_arf = true` mean **log then relay**: reports were relayed back out. Always use `"LogThenDrop"`.
+
+## Update 2026-12-10 (production)
+
+Production runs one central KumoMTA that egresses through KumoProxy on every sending server; pairs,
+DKIM keys and bounce domains are generated from the pair registry (`pnpm mta:config`). See ADR-0008.

@@ -1,9 +1,11 @@
 name: CI
 
 on:
+  # main runs CI through the Deploy workflow (workflow_call), which deploys only when it passes.
   push:
-    branches: [main, staging]
+    branches: [staging]
   pull_request:
+  workflow_call:
 
 permissions:
   contents: read

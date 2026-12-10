@@ -1,0 +1,167 @@
+# EMS production stack on the app server (82.192.91.39, ADR-0008). Started by deploy/bin/ems-deploy;
+# never edit secrets in here: everything secret is in /opt/ems/.env (env_file).
+#
+#   EMS_TAG=<git sha> docker compose -f compose.prod.yml --env-file /opt/ems/.env up -d
+#   one-off admin commands:  deploy/bin/ems <pnpm script> [args]   (runs the `ops` service)
+#
+# Sized for 4 vCPU / ~5.9 GB RAM. Published ports: 80/443 (Nginx), 25 (bounces + complaint reports
+# into KumoMTA). KumoProxy uses the host network (port 5000) so the firewall applies to it.
+name: ems
+
+x-logging: &logging
+  driver: json-file
+  options: { max-size: "20m", max-file: "5" }
+
+x-ops: &ops
+  image: ${EMS_IMAGE_PREFIX:?set EMS_IMAGE_PREFIX in .env}-ops:${EMS_TAG:?set EMS_TAG}
+  env_file: ${EMS_ENV_FILE:-/opt/ems/.env}
+  logging: *logging
+
+services:
+  web:
+    image: ${EMS_IMAGE_PREFIX:?set EMS_IMAGE_PREFIX in .env}-web:${EMS_TAG:?set EMS_TAG}
+    env_file: ${EMS_ENV_FILE:-/opt/ems/.env}
+    volumes:
+      - uploads:/data/uploads
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    mem_limit: 768m
+    restart: unless-stopped
+    logging: *logging
+
+  worker:
+    <<: *ops
+    command: ["pnpm", "worker"]
+    volumes:
+      - uploads:/data/uploads
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    mem_limit: 768m
+    restart: unless-stopped
+
+  # One-off admin commands (pairs, dkim, dns, mta:config, nginx:config, migrations, check:deploy).
+  ops:
+    <<: *ops
+    profiles: ["ops"]
+    user: root
+    volumes:
+      - kumo_dkim:/data/kumo-dkim
+      - kumo_config:/data/kumo-config
+      - ${EMS_NGINX_CONF_DIR:-/opt/ems/nginx}:/data/nginx-conf
+      - ${EMS_CERTS_DIR:-/etc/letsencrypt}:/etc/letsencrypt:ro
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+
+  kumomta:
+    image: ghcr.io/kumocorp/kumomta:2026.09.29-b90d8bc1
+    env_file: ${EMS_ENV_FILE:-/opt/ems/.env}
+    environment:
+      KUMO_GENERATED_DIR: /opt/kumomta/etc/generated
+      KUMO_DKIM_DOMAINS: "" # production keys come from `pnpm dkim:generate`, never the entrypoint
+    entrypoint: ["sh", "/opt/ems-kumo/entrypoint.sh"]
+    ports:
+      - "25:25"
+    volumes:
+      - ${EMS_INFRA_DIR:-../infra}/kumomta/policy:/opt/kumomta/etc/policy:ro
+      - ${EMS_INFRA_DIR:-../infra}/kumomta:/opt/ems-kumo:ro # entrypoint.sh (folder mount: survives updates)
+      - kumo_config:/opt/kumomta/etc/generated:ro
+      - kumo_dkim:/var/lib/kumo-dkim
+      - kumo_spool:/var/spool/kumomta
+      - kumo_logs:/var/log/kumomta
+    mem_limit: 1g
+    restart: unless-stopped
+    logging: *logging
+
+  # This server's own KumoProxy (pair 10, kept in reserve: D11). Host network: binds the server's
+  # public IP as source and is covered by ufw (port 5000 open to Docker's networks only).
+  kumo-proxy:
+    image: ghcr.io/kumocorp/kumomta:2026.09.29-b90d8bc1
+    env_file: ${EMS_ENV_FILE:-/opt/ems/.env}
+    network_mode: host
+    entrypoint: ["/opt/kumomta/sbin/proxy-server", "--proxy-config", "/opt/ems-proxy/proxy.lua"]
+    volumes:
+      - ${EMS_INFRA_DIR:-../infra}/kumo-proxy:/opt/ems-proxy:ro
+    mem_limit: 128m
+    restart: unless-stopped
+    logging: *logging
+
+  postgres:
+    image: postgres:16-alpine
+    env_file: ${EMS_ENV_FILE:-/opt/ems/.env}
+    command:
+      - postgres
+      - -c
+      - shared_buffers=768MB
+      - -c
+      - effective_cache_size=2GB
+      - -c
+      - work_mem=16MB
+      - -c
+      - maintenance_work_mem=256MB
+      - -c
+      - max_connections=100
+      - -c
+      - wal_compression=on
+      - -c
+      - random_page_cost=1.1
+      - -c
+      - checkpoint_completion_target=0.9
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    shm_size: 256m
+    healthcheck:
+      test: ["CMD-SHELL", 'pg_isready -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    mem_limit: 1536m
+    restart: unless-stopped
+    logging: *logging
+
+  redis:
+    image: redis:7-alpine
+    env_file: ${EMS_ENV_FILE:-/opt/ems/.env}
+    # noeviction is required by BullMQ; AOF so queued jobs survive a restart
+    command:
+      [
+        "sh",
+        "-c",
+        'exec redis-server --requirepass "$$REDIS_PASSWORD" --appendonly yes --maxmemory 512mb --maxmemory-policy noeviction',
+      ]
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD-SHELL", 'REDISCLI_AUTH="$$REDIS_PASSWORD" redis-cli ping | grep -q PONG']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    mem_limit: 640m
+    restart: unless-stopped
+    logging: *logging
+
+  nginx:
+    image: nginx:stable-alpine
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ${EMS_NGINX_CONF_DIR:-/opt/ems/nginx}:/etc/nginx/conf.d:ro
+      - ${EMS_CERTS_DIR:-/etc/letsencrypt}:/etc/letsencrypt:ro
+      - ${EMS_WEBROOT:-/var/www/certbot}:/var/www/certbot:ro
+    depends_on:
+      - web
+    mem_limit: 128m
+    restart: unless-stopped
+    logging: *logging
+
+volumes:
+  uploads:
+  kumo_config:
+  kumo_dkim:
+  kumo_spool:
+  kumo_logs:
+  postgres_data:
+  redis_data:

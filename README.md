@@ -86,12 +86,33 @@ prisma/                schema, migrations (monthly event partitions), seed
 tests/                 integration, e2e (Playwright), load results
 ```
 
-## Production (later: EMS-PLAN phase 10)
+## Production
 
-Not part of the local build: DNS (SPF, DKIM, DMARC), PTR, Postmaster Tools, real warmup, server
-hardening, backups. Before any deploy:
+Topology ([ADR-0008](docs/adr/0008-central-kumomta-kumoproxy.md)): the app server (82.192.91.39)
+runs EMS, PostgreSQL, Redis, Nginx and the only KumoMTA; every server runs KumoProxy, so each
+pair's mail leaves from its own IP. Login is Google Workspace SSO only.
 
-1. Fill the production `.env` (https URLs, Google SSO, `KUMO_SMARTHOST` empty, ideally
-   `DASHBOARD_IP_ALLOWLIST`), then run `pnpm check:deploy`. It must pass.
-2. Go through [`docs/security.md`](docs/security.md) → "Before each production deploy".
-3. Keep the runbooks at hand for the first weeks of warmup.
+- **Setting up the servers (once):** [docs/runbooks/prod-claude-prompts.md](docs/runbooks/prod-claude-prompts.md):
+  ready-to-paste Claude Code prompts, in order, built on [ssh-keys](docs/runbooks/ssh-keys.md),
+  [cloudflare-setup](docs/runbooks/cloudflare-setup.md), [prod-app-server](docs/runbooks/prod-app-server.md)
+  and [prod-sending-server](docs/runbooks/prod-sending-server.md).
+- **Deploying:** push to `main` → GitHub Actions → CI, images to GHCR, `ems-deploy` on the app
+  server with automatic rollback ([deploy.md](docs/runbooks/deploy.md), [ADR-0009](docs/adr/0009-deploy-and-rollback.md)).
+- **On the server:** `sudo ems <task>`: `status`, `logs`, `certs`, `config`, `rollback`,
+  `pairs:list`, `dns:verify`, `golive:check`, …
+- **Going live:** [go-live.md](docs/runbooks/go-live.md) (pair 1 first, then the warmup stages).
+
+Production-only commands (run on the server through `ems`, dry run unless `--apply`):
+
+| Command                                                                   | What                                                          |
+| ------------------------------------------------------------------------- | ------------------------------------------------------------- |
+| `pnpm prod:bootstrap --brands <json> [--apply]`                           | Brands + default warmup plan (35k/day from day 36)            |
+| `pnpm pairs:register --file <json> [--apply]`, `pairs:list`               | Register real pairs (domain + IP + hostname), always as DRAFT |
+| `pnpm dkim:generate [--apply]`                                            | One DKIM key per sending domain (never overwrites)            |
+| `pnpm dns:records` / `dns:verify [--mark-active]` / `dns:apply [--apply]` | DNS records per domain, live check, Cloudflare sync           |
+| `pnpm mta:config [--apply]`, `pnpm nginx:config [--apply]`                | KumoMTA and Nginx config generated from the pairs             |
+| `pnpm check:deploy [--db]`, `pnpm golive:check`                           | Deploy gate; everything that must be true before real sending |
+| `pnpm alert:send --test`                                                  | Test the email alerts                                         |
+
+Locally, the production egress path can be exercised with `docker-compose.proxy.yml` (KumoProxy
+containers, strict KumoMTA): see the comment at the top of that file and `pnpm mta:smoke --via-proxy`.

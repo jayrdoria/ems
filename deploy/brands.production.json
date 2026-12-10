@@ -1,0 +1,20 @@
+{
+  "brands": [
+    {
+      "slug": "stakes",
+      "name": "Stakes",
+      "fromName": "Stakes",
+      "fromLocalPart": "news",
+      "replyTo": null,
+      "postalAddress": null
+    },
+    {
+      "slug": "x7",
+      "name": "X7 Casino",
+      "fromName": "X7 Casino",
+      "fromLocalPart": "news",
+      "replyTo": null,
+      "postalAddress": null
+    }
+  ]
+}

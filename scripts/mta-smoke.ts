@@ -4,8 +4,11 @@
  *   → mta-events queue; accepted mail lands in Mailpit with a valid DKIM signature.
  *
  *   docker compose exec app pnpm mta:smoke
+ *   ... pnpm mta:smoke --via-proxy   with docker-compose.proxy.yml (ADR-0008): also proves the
+ *                                     mail reached the receiver through a KumoProxy container
  */
 import { randomUUID } from "node:crypto";
+import { lookup } from "node:dns/promises";
 import { readFile, writeFile } from "node:fs/promises";
 import { dkimVerify } from "mailauth/lib/dkim/verify";
 import { env } from "@/lib/env";
@@ -60,6 +63,10 @@ async function main(): Promise<void> {
     password: config.MTA_INJECT_PASSWORD,
   };
   const failures: string[] = [];
+
+  if (process.argv.includes("--via-proxy")) {
+    await fetch("http://mock-receiver:8090/reset", { method: "POST" }); // count only this run's connections
+  }
 
   // 1. The injection API refuses unauthenticated and pair-less requests.
   const anonymous = await fetch(`${mta.url}/api/inject/v1`, {
@@ -233,6 +240,27 @@ async function main(): Promise<void> {
     if (/^X-Tenant:|^X-Campaign:/im.test(head))
       failures.push("X-Tenant / X-Campaign leaked to the recipient");
     if (!/^X-EMS-ID:/im.test(head)) failures.push("X-EMS-ID missing at the recipient");
+  }
+
+  // 5. With the proxy stack: every connection to the receiver came from a KumoProxy container.
+  if (process.argv.includes("--via-proxy")) {
+    const clients = (await (await fetch("http://mock-receiver:8090/clients")).json()) as Record<
+      string,
+      number
+    >;
+    const proxyIps = new Set<string>();
+    for (let n = 1; n <= 4; n++) {
+      const found = await lookup(`kumo-proxy-${n}`).catch(() => null);
+      if (found) proxyIps.add(found.address);
+    }
+    const kumoIp = (await lookup("kumomta")).address;
+    const viaProxy = Object.keys(clients).filter((ip) => proxyIps.has(ip));
+    console.info(`
+Receiver connections by client: ${JSON.stringify(clients)} (proxies: ${[...proxyIps].join(", ")})`);
+    if (viaProxy.length === 0)
+      failures.push("no connection reached the receiver through a KumoProxy");
+    if (clients[kumoIp])
+      failures.push(`KumoMTA (${kumoIp}) connected to the receiver directly, bypassing the proxy`);
   }
 
   await mtaEventsQueue().close();

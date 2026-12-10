@@ -4,6 +4,7 @@ import { createCampaignFixture, insertEvents } from "../../../tests/fixtures/db"
 import { addUtcDays, addUtcMonths, formatUtcDay, parseUtcDay, utcDayStart } from "@/server/time";
 import { eventPartitionExists, ensureEventPartitions } from "./event-partitions";
 import { deleteExpiredMessages, dropExpiredEventPartitions } from "./retention";
+import { getCampaignSummary } from "@/server/stats/campaign-summary";
 import { RollupError, rollupDay } from "./rollup";
 
 afterAll(async () => {
@@ -130,5 +131,24 @@ describe("retention", () => {
     expect(deleted).toBeGreaterThanOrEqual(1);
     expect(await prisma.message.findUnique({ where: { id: old.id } })).toBeNull();
     expect(await prisma.message.findUnique({ where: { id: recent.id } })).not.toBeNull();
+  });
+
+  it("freezes a campaign's message numbers before its messages are deleted", async () => {
+    const f = await createCampaignFixture(prisma, { recipients: 3 });
+    const ids = f.messages.map((m) => m.id);
+    await prisma.message.updateMany({
+      where: { id: { in: ids } },
+      data: { createdAt: parseUtcDay("2025-01-01"), status: "DELIVERED" },
+    });
+    await prisma.message.update({ where: { id: ids[0] }, data: { firstOpenedAt: new Date() } });
+    const before = await getCampaignSummary(prisma, f.campaign.id);
+
+    await deleteExpiredMessages(prisma, { now: parseUtcDay("2026-12-08"), retentionMonths: 6 });
+    expect(await prisma.message.count({ where: { campaignId: f.campaign.id } })).toBe(0);
+
+    const after = await getCampaignSummary(prisma, f.campaign.id);
+    expect(after).toMatchObject({ recipients: 3, uniqueOpens: 1 });
+    expect(after.byStatus.DELIVERED).toBe(3);
+    expect(after).toEqual(before);
   });
 });

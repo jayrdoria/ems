@@ -1,0 +1,35 @@
+; ---- app-domain.test ----
+app.app-domain.test. 3600 IN A 192.0.2.39
+mx.app-domain.test. 3600 IN A 192.0.2.39
+app-domain.test. 3600 IN TXT "v=spf1 include:_spf.mx.cloudflare.net -all"
+_dmarc.app-domain.test. 3600 IN TXT "v=DMARC1; p=reject; rua=mailto:dmarc@app-domain.test"
+app-domain.test. 3600 IN MX 13 route1.mx.cloudflare.net.
+app-domain.test. 3600 IN MX 86 route2.mx.cloudflare.net.
+app-domain.test. 3600 IN MX 24 route3.mx.cloudflare.net.
+one.test._report._dmarc.app-domain.test. 3600 IN TXT "v=DMARC1"
+two.test._report._dmarc.app-domain.test. 3600 IN TXT "v=DMARC1"
+
+; ---- one.test ----
+mail1.one.test. 3600 IN A 192.0.2.30
+mail1.one.test. 3600 IN TXT "v=spf1 ip4:192.0.2.30 -all"
+bounce.one.test. 3600 IN MX 10 mx.app-domain.test.
+bounce.one.test. 3600 IN TXT "v=spf1 ip4:192.0.2.30 -all"
+one.test. 3600 IN TXT "v=spf1 ip4:192.0.2.30 include:_spf.mx.cloudflare.net -all"
+_dmarc.one.test. 3600 IN TXT "v=DMARC1; p=none; rua=mailto:dmarc@app-domain.test"
+track.one.test. 3600 IN A 192.0.2.39
+one.test. 3600 IN MX 13 route1.mx.cloudflare.net.
+one.test. 3600 IN MX 86 route2.mx.cloudflare.net.
+one.test. 3600 IN MX 24 route3.mx.cloudflare.net.
+ems1._domainkey.one.test. 3600 IN TXT "v=DKIM1; k=rsa; p=MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx" "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+
+; ---- two.test ----
+mail2.two.test. 3600 IN A 192.0.2.31
+mail2.two.test. 3600 IN TXT "v=spf1 ip4:192.0.2.31 -all"
+bounce.two.test. 3600 IN MX 10 mx.app-domain.test.
+bounce.two.test. 3600 IN TXT "v=spf1 ip4:192.0.2.31 -all"
+two.test. 3600 IN TXT "v=spf1 ip4:192.0.2.31 include:_spf.mx.cloudflare.net -all"
+_dmarc.two.test. 3600 IN TXT "v=DMARC1; p=none; rua=mailto:dmarc@app-domain.test"
+track.two.test. 3600 IN A 192.0.2.39
+two.test. 3600 IN MX 13 route1.mx.cloudflare.net.
+two.test. 3600 IN MX 86 route2.mx.cloudflare.net.
+two.test. 3600 IN MX 24 route3.mx.cloudflare.net.

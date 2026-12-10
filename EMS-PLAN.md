@@ -4,6 +4,8 @@ Last updated: 2026-11-16
 Owner / sole developer: Jay-R
 Status: Research done, infrastructure partly known, domains not yet bought, build can start locally.
 
+**Update 2026-12-10 (production topology, ADR-0008):** server .40 is not used and no extra VPS is bought. The app runs on **82.192.91.39** together with the only KumoMTA; every server .30–.39 runs KumoProxy, so mail leaves from each pair's own IP. Pair 10 (.39) is kept in reserve; 9 pairs × 35,000/day (final warmup stage) cover 300k. App domain: `extremetop.site`. DNS: Cloudflare. Plan: `.claude/tickets/2026-12-10-ems-production-setup.md` (local only).
+
 **Update 2026-11-16 (later):** 1 server and 1 domain are reserved as the **deployment area** (app host: web app, API, PostgreSQL, Redis, Nginx). That leaves **10 servers and 10 domains for sending**, so the per-pair target at full volume is 30,000/day (300,000 / 10). The app server never sends marketing email.
 
 ---
@@ -588,7 +590,8 @@ No real values in the repo. Server SSH credentials never go in env files in the 
 - [ ] List origin and consent confirmed
 - [ ] Sample CSV (not available yet, using fake data)
 - [x] Phases 2 to 9 built locally (2026-12-09): app, worker, KumoMTA, UI, security hardening, CI, integration/load tests, runbooks. See `README.md` and `.claude/tickets/2026-12-02-ems-local-build.md`
-- [ ] App host decided: server .40 is not available, so one of .30–.39 (then 9 sending pairs) or a separate VPS
-- [ ] Phase 10: DNS, PTR, warmup
+- [x] App host decided (2026-12-10): .39 runs the app + central KumoMTA, KumoProxy on .30–.39, pair 10 in reserve (ADR-0008)
+- [x] Production setup built (2026-12-10): pair registry, DNS generator + Cloudflare sync, KumoMTA via KumoProxy, pair health + alerts, production stack, auto-deploy with rollback, server setup scripts, Claude prompts, go-live check (`docs/runbooks/prod-claude-prompts.md`)
+- [ ] Servers set up, DNS, PTR (Leaseweb portal), go-live + warmup
 
-**Next action:** decide the app host, harden the servers, then start Phase 10 (DNS, PTR, Postmaster/SNDS, warmup), running `pnpm check:deploy` and `docs/security.md` before the first deploy. Open business items (written bulk-mail permission, list consent, a real sample CSV) block real sending, not the deploy.
+**Next action:** set up the servers with `docs/runbooks/prod-claude-prompts.md` (P0–P4), then `docs/runbooks/go-live.md`. Open business items (written bulk-mail permission, list consent, a real sample CSV, brand Reply-To/postal address) block real sending, not the setup.

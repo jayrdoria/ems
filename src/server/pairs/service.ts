@@ -7,8 +7,9 @@ import { audit } from "@/server/audit";
 import type { SessionUser } from "@/server/auth/session";
 import { usage } from "@/server/dispatch/capacity";
 import { pairDailyCap, warmupDay as calendarWarmupDay } from "@/server/dispatch/caps";
-import { pairSuspensionKey, readHealth } from "@/server/events/health";
-import { cancelMtaSuspension, suspendInMta, type MtaConfig } from "@/server/mta/client";
+import { liftPairSuspension, pairSuspensionKey, readHealth } from "@/server/events/health";
+import { readProbeState } from "@/server/pairs/probe";
+import { suspendInMta, type MtaConfig } from "@/server/mta/client";
 import { statRates, statsByScope } from "@/server/stats/scope-stats";
 import { formatUtcDay, utcDayStart } from "@/server/time";
 
@@ -94,6 +95,8 @@ export async function listPairs(
         status: p.status,
         pausedReason: p.pausedReason,
         pausedAt: p.pausedAt,
+        pauseKind: p.pauseKind,
+        server: await readProbeState(deps.redis, p.id),
         warmup: {
           planName: p.warmupPlan?.name ?? null,
           startedOn: p.warmupStartedOn,
@@ -131,14 +134,7 @@ async function suspendTenant(deps: Deps, pairId: string, tenant: string, reason:
 }
 
 async function liftTenant(deps: Deps, pairId: string) {
-  const id = await deps.redis.get(pairSuspensionKey(pairId));
-  if (!id) return;
-  try {
-    await cancelMtaSuspension(deps.mta, id);
-    await deps.redis.del(pairSuspensionKey(pairId));
-  } catch (err) {
-    logger.error("could not lift MTA suspension for pair", { pairId, err });
-  }
+  await liftPairSuspension(deps, pairId);
 }
 
 /**
@@ -173,12 +169,13 @@ export async function pairAction(
         status: "PAUSED",
         pausedReason: reason ?? `paused by ${actor.user.email}`,
         pausedAt: now,
+        pauseKind: "MANUAL",
       };
       await suspendTenant(deps, id, tenant, `paused by ${actor.user.email}`);
       break;
     case "resume":
       if (pair.status !== "PAUSED") throw conflict(`Pair is ${pair.status.toLowerCase()}`);
-      data = { status: "ACTIVE", pausedReason: null, pausedAt: null };
+      data = { status: "ACTIVE", pausedReason: null, pausedAt: null, pauseKind: null };
       await liftTenant(deps, id);
       break;
     case "disable":

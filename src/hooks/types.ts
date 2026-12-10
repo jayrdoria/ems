@@ -191,6 +191,9 @@ export interface Pair {
   status: PairStatus;
   pausedReason: string | null;
   pausedAt: string | null;
+  pauseKind: "MANUAL" | "REPUTATION" | "UNREACHABLE" | null;
+  /** Last KumoProxy probe (null until the probe has run). */
+  server: { ok: boolean; checkedAt: string | null; detail: string | null } | null;
   warmup: {
     planName: string | null;
     startedOn: string | null;

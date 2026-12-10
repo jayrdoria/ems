@@ -1,7 +1,13 @@
 --[[
-EMS KumoMTA policy (ADR-0001). One policy for local and production; differences come from env:
+EMS KumoMTA policy (ADR-0001, ADR-0008). One policy for local and production; differences come from env:
   KUMO_SMARTHOST set   → local: every message goes to that host:port (the mock receiver), no TLS
   KUMO_SMARTHOST empty → production: normal MX delivery with the shipped traffic-shaping rules
+  KUMO_GENERATED_DIR   → pairs, DKIM keys and bounce domains come from `pnpm mta:config`
+                         (pairs.json, dkim_data.toml, listener_domains.toml); unset → the static
+                         local files next to this policy
+  Strict mode (production, or KUMO_STRICT=true) fails closed: generated config required, every pair
+  egresses through its KumoProxy with SOCKS5 auth (KUMO_PROXY_USER / KUMO_PROXY_PASSWORD), and a
+  message is refused unless its tenant is a known pair and its From domain has a DKIM key.
 
 Contract with the EMS app:
   - Injection: POST /api/inject/v1 with HTTP Basic auth (MTA_INJECT_USER / MTA_INJECT_PASSWORD).
@@ -37,6 +43,48 @@ local WEBHOOK_URL = env('MTA_WEBHOOK_URL', true)
 local WEBHOOK_SECRET = env('MTA_WEBHOOK_SECRET', true)
 local SMARTHOST = env('KUMO_SMARTHOST', false)
 local HOSTNAME = env('KUMO_HOSTNAME', false) or 'kumomta.local'
+local GENERATED_DIR = env('KUMO_GENERATED_DIR', false)
+local STRICT = not SMARTHOST or env('KUMO_STRICT', false) == 'true'
+
+-- Pairs (ADR-0008): generated from the EMS pair registry, or the static local stand-ins.
+local PAIRS = {} -- tenant → pair entry from pairs.json
+local DKIM_DOMAINS = {} -- sending domains with a signing key
+local sources_data = POLICY_DIR .. '/sources.toml'
+local dkim_data = POLICY_DIR .. '/dkim_data.toml'
+local listener_data = POLICY_DIR .. '/listener_domains.toml'
+
+if GENERATED_DIR then
+  local generated = kumo.json_load(GENERATED_DIR .. '/pairs.json')
+  local proxy_user = env('KUMO_PROXY_USER', STRICT)
+  local proxy_password = env('KUMO_PROXY_PASSWORD', STRICT)
+  local data = { source = {}, pool = { quarantine = {} } }
+  for _, pair in ipairs(generated.pairs or {}) do
+    if STRICT and (not pair.proxy_server or pair.proxy_server == '') then
+      error('pair ' .. pair.tenant .. ' has no KumoProxy: refusing to send from the app server itself')
+    end
+    local source = {
+      ehlo_domain = pair.ehlo_domain,
+      socks5_proxy_server = pair.proxy_server,
+      socks5_proxy_source_address = pair.source_address,
+    }
+    if proxy_user then
+      source.socks5_proxy_username = proxy_user
+      -- A KeySource: a bare string would be read as a file path.
+      source.socks5_proxy_password = { key_data = proxy_password }
+    end
+    data.source[pair.tenant] = source
+    data.pool[pair.tenant] = { [pair.tenant] = {} }
+    PAIRS[pair.tenant] = pair
+    if pair.dkim then
+      DKIM_DOMAINS[pair.domain] = true
+    end
+  end
+  sources_data = data
+  dkim_data = GENERATED_DIR .. '/dkim_data.toml'
+  listener_data = GENERATED_DIR .. '/listener_domains.toml'
+elseif STRICT then
+  error 'KUMO_GENERATED_DIR is required in production (run pnpm mta:config --apply)'
+end
 
 -- Record types the EMS turns into events (ADR-0003). Reception/Delayed etc. are not sent.
 local FORWARDED_TYPES = {
@@ -50,8 +98,8 @@ local FORWARDED_TYPES = {
 }
 
 -- Egress sources + one pool per pair (sources.toml); DKIM keys per sending domain.
-sources:setup { POLICY_DIR .. '/sources.toml' }
-local dkim_signer = dkim_sign:setup { POLICY_DIR .. '/dkim_data.toml' }
+sources:setup { sources_data }
+local dkim_signer = dkim_sign:setup { dkim_data }
 local shaper = nil
 if not SMARTHOST then
   shaper = shaping:setup { '/opt/kumomta/share/policy-extras/shaping.toml' }
@@ -166,7 +214,7 @@ end)
 
 kumo.on(
   'get_listener_domain',
-  listener_domains:setup { POLICY_DIR .. '/listener_domains.toml' }
+  listener_domains:setup { listener_data }
 )
 
 kumo.on('http_message_generated', function(msg)
@@ -174,6 +222,15 @@ kumo.on('http_message_generated', function(msg)
   if not tenant or not tenant:match '^pair%-%d+$' then
     -- Never let a message without a pair fall through to a default egress path.
     error 'X-Tenant header with value pair-<n> is required'
+  end
+  if STRICT then
+    if not PAIRS[tenant] then
+      error('unknown pair ' .. tenant .. ' (not in the generated KumoMTA config)')
+    end
+    local from = msg:from_header()
+    if not from or not DKIM_DOMAINS[string.lower(from.domain)] then
+      error('no DKIM key for the From domain: refusing to send unsigned mail')
+    end
   end
   msg:set_meta('tenant', tenant)
   local campaign = msg:get_first_named_header_value 'X-Campaign'

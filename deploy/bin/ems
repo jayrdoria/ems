@@ -1,0 +1,81 @@
+#!/usr/bin/env bash
+# EMS admin on the app server. One entry point for everything after setup:
+#
+#   ems status                     containers + health
+#   ems logs [service]             follow logs (web, worker, kumomta, nginx, postgres, redis)
+#   ems certs                      get missing Let's Encrypt certificates, then enable https
+#   ems nginx-reload               test + reload the Nginx config
+#   ems config                     regenerate KumoMTA + Nginx config from the pair registry
+#   ems psql                       database shell
+#   ems compose <args>             docker compose for the live release (e.g. ems compose restart web)
+#   ems rollback                   back to the previous release
+#   ems <pnpm script> [args]       e.g. ems pairs:list, ems dns:verify, ems dkim:generate --apply
+#
+# Runs as root (sudo). Uses the release that is live now (/opt/ems/current).
+set -euo pipefail
+
+EMS_ROOT=${EMS_ROOT:-/opt/ems}
+RELEASE="$EMS_ROOT/current"
+[ -f "$RELEASE/TAG" ] || { echo "No release deployed yet ($RELEASE/TAG missing)." >&2; exit 1; }
+export EMS_TAG
+EMS_TAG=$(cat "$RELEASE/TAG")
+compose() { EMS_INFRA_DIR="$EMS_ROOT/infra" docker compose --env-file "$EMS_ROOT/.env" -f "$RELEASE/deploy/compose.prod.yml" "$@"; }
+ops() { compose run --rm -T ops pnpm -s "$@"; }
+
+case "${1:-help}" in
+  status)
+    compose ps
+    echo
+    compose exec -T web wget -qO- http://127.0.0.1:3000/api/health && echo
+    ;;
+  logs)
+    shift
+    compose logs -f --tail 200 "$@"
+    ;;
+  nginx-reload)
+    compose exec -T nginx nginx -t
+    compose exec -T nginx nginx -s reload
+    echo "Nginx reloaded."
+    ;;
+  config)
+    ops mta:config --apply
+    ops nginx:config --apply
+    "$0" nginx-reload
+    ;;
+  certs)
+    # Every host EMS serves; certbot (installed on the host by the bootstrap) answers the
+    # challenge through Nginx's port 80 webroot.
+    : "${CERTBOT_EMAIL:?set CERTBOT_EMAIL (expiry notices), e.g. CERTBOT_EMAIL=you@company.com ems certs}"
+    ops nginx:config --apply # http-only blocks for hosts without a certificate
+    "$0" nginx-reload
+    mkdir -p /var/www/certbot
+    for host in $(ops nginx:config --hosts); do
+      if [ -f "/etc/letsencrypt/live/$host/fullchain.pem" ]; then
+        echo "ok       $host"
+        continue
+      fi
+      echo "request  $host"
+      certbot certonly --webroot -w /var/www/certbot -d "$host" \
+        --non-interactive --agree-tos -m "$CERTBOT_EMAIL" --no-eff-email \
+        || echo "FAILED   $host (is its DNS A record pointing at this server yet?)"
+    done
+    ops nginx:config --apply # https for every host that has a certificate now
+    "$0" nginx-reload
+    ;;
+  compose)
+    shift
+    compose "$@"
+    ;;
+  rollback)
+    exec "$EMS_ROOT/bin/ems-deploy" --rollback
+    ;;
+  psql)
+    compose exec postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
+    ;;
+  help | -h | --help)
+    sed -n '2,15p' "$0"
+    ;;
+  *)
+    ops "$@"
+    ;;
+esac

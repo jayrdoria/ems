@@ -131,3 +131,25 @@ export async function suspendInMta(
 export async function cancelMtaSuspension(config: MtaConfig, id: string): Promise<void> {
   await adminCall(config, "DELETE", { id });
 }
+
+/**
+ * Makes KumoMTA reload its policy data (generated pairs, DKIM and listener files) now instead of
+ * within 5 minutes (ADR-0008). Granted to the "ems-app" group in acl.toml.
+ */
+export async function bumpConfigEpoch(config: MtaConfig): Promise<void> {
+  const response = await fetch(`${config.url.replace(/\/+$/, "")}/api/admin/bump-config-epoch`, {
+    method: "POST",
+    headers: {
+      authorization: `Basic ${Buffer.from(`${config.user}:${config.password}`).toString("base64")}`,
+    },
+    signal: AbortSignal.timeout(config.timeoutMs ?? 10_000),
+  });
+  if (!response.ok) {
+    const text = await response.text();
+    throw new MtaError(
+      `MTA config reload failed (${response.status}): ${text.slice(0, 200)}`,
+      false,
+      response.status,
+    );
+  }
+}

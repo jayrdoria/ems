@@ -1,0 +1,19 @@
+{
+  "pairs": [
+    { "number": 1, "ip": "82.192.91.30", "domain": "fortuner.world", "note": "stage A" },
+    { "number": 2, "ip": "82.192.91.31", "domain": "spresso.fit", "note": "stage A" },
+    { "number": 3, "ip": "82.192.91.32", "domain": "santafe.fit", "note": "stage A" },
+    { "number": 4, "ip": "82.192.91.33", "domain": "starex.world", "note": "stage A" },
+    { "number": 5, "ip": "82.192.91.34", "domain": "wigo.live", "note": "stage B" },
+    { "number": 6, "ip": "82.192.91.35", "domain": "juke.fit", "note": "stage B" },
+    { "number": 7, "ip": "82.192.91.36", "domain": "spresso.life", "note": "stage B" },
+    { "number": 8, "ip": "82.192.91.37", "domain": "starex.ink", "note": "stage B" },
+    { "number": 9, "ip": "82.192.91.38", "domain": "santafe.ink", "note": "stage C" },
+    {
+      "number": 10,
+      "ip": "82.192.91.39",
+      "domain": "spresso.site",
+      "note": "reserve: app server, keep DRAFT (D11)"
+    }
+  ]
+}

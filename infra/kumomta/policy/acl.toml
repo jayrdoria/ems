@@ -12,3 +12,14 @@ identity.Group = "kumomta:http-listener-trusted-ip"
 allow = true
 privileges = ["GET", "POST", "DELETE"]
 identity.Group = "ems-app"
+
+# Reload policy data (generated pairs/DKIM/listener files) after `pnpm mta:config --apply`.
+[[acl."http_listener/*/api/admin/bump-config-epoch"]]
+allow = true
+privileges = ["POST"]
+identity.Group = "kumomta:http-listener-trusted-ip"
+
+[[acl."http_listener/*/api/admin/bump-config-epoch"]]
+allow = true
+privileges = ["POST"]
+identity.Group = "ems-app"

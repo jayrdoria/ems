@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# Forced command for the `deploy` user's SSH key (GitHub Actions). The key can do exactly one
+# thing: deploy a commit SHA (or roll back). Installed by deploy/bootstrap/app-server.sh as
+#   command="sudo /opt/ems/bin/ems-deploy-ssh",no-pty,no-port-forwarding,... in authorized_keys
+set -euo pipefail
+request=${SSH_ORIGINAL_COMMAND:-}
+if [[ "$request" =~ ^[0-9a-f]{40}$ ]]; then
+  exec /opt/ems/bin/ems-deploy "$request"
+elif [ "$request" = "rollback" ]; then
+  exec /opt/ems/bin/ems-deploy --rollback
+fi
+echo "refused: this key may only deploy a commit SHA" >&2
+exit 1

@@ -61,21 +61,30 @@ describe("page CSP", () => {
 describe("deploy check", () => {
   const base = {
     NODE_ENV: "production",
-    APP_URL: "https://ems.example.com",
-    AUTH_URL: "https://ems.example.com",
+    APP_URL: "https://app.ems-app.test",
+    AUTH_URL: "https://app.ems-app.test",
+    APP_DOMAIN: "ems-app.test",
+    APP_SERVER_IP: "192.0.2.39",
+    KUMO_HOSTNAME: "mx.ems-app.test",
+    PAIR_PROBE_ENABLED: "true",
+    ALERT_SMTP_URL: "smtps://alerts:pw@smtp.mail.test:465",
+    ALERT_EMAIL_TO: "ops@ems-app.test",
+    POSTGRES_PASSWORD: "8f3a9c2e7b1d4f6a", // gitleaks:allow (test fixture, not a secret)
+    REDIS_PASSWORD: "1c9e4b7a2f8d3e6b", // gitleaks:allow (test fixture, not a secret)
+    KUMO_PROXY_PASSWORD: "5d2a8f1c9b7e3a4d", // gitleaks:allow (test fixture, not a secret)
     TRACKING_BASE_URL: "https://track.{domain}",
     DATABASE_URL: "postgresql://u:p@db:5432/ems",
     REDIS_URL: "redis://redis:6379",
-    AUTH_SECRET: "x".repeat(32),
+    AUTH_SECRET: "a1b2c3d4".repeat(4),
     AUTH_GOOGLE_ID: "id",
     AUTH_GOOGLE_SECRET: "secret",
     GOOGLE_ALLOWED_DOMAINS: "example.com",
     ADMIN_EMAILS: "admin@example.com",
-    TOKEN_SIGNING_SECRET: "t".repeat(32),
+    TOKEN_SIGNING_SECRET: "e5f6a7b8".repeat(4),
     MTA_INJECT_URL: "http://kumomta:8000",
     MTA_INJECT_USER: "ems",
-    MTA_INJECT_PASSWORD: "p".repeat(16),
-    MTA_WEBHOOK_SECRET: "w".repeat(32),
+    MTA_INJECT_PASSWORD: "9c8b7a6d5e4f3a2b", // gitleaks:allow (test fixture, not a secret)
+    MTA_WEBHOOK_SECRET: "0f1e2d3c".repeat(4),
     DASHBOARD_IP_ALLOWLIST: "203.0.113.0/24",
   };
   const run = (overrides: Record<string, string>, allowPasswordLogin = false) => {
@@ -103,5 +112,36 @@ describe("deploy check", () => {
     expect(r.errors.join("\n")).toMatch(/Google SSO is not configured/);
     expect(r.errors.join("\n")).toMatch(/APP_URL must use https/);
     expect(r.errors.join("\n")).toMatch(/KUMO_SMARTHOST/);
+  });
+  it("fails on the production topology rules (ADR-0008)", () => {
+    const r = run({
+      TRACKING_BASE_URL: "https://track.ems-app.test",
+      AUTH_URL: "https://other.ems-app.test",
+      MTA_INJECT_URL: "https://mta.public.test:8000",
+      APP_SERVER_IP: "",
+    });
+    const all = r.errors.join("\n");
+    expect(all).toMatch(/TRACKING_BASE_URL must contain \{domain\}/);
+    expect(all).toMatch(/AUTH_URL must equal APP_URL/);
+    expect(all).toMatch(/MTA_INJECT_URL must point at the internal kumomta container/);
+    expect(all).toMatch(/APP_DOMAIN and APP_SERVER_IP must be set/);
+  });
+  it("fails on missing, short or placeholder secrets and never prints their values", () => {
+    const r = run({
+      REDIS_PASSWORD: "",
+      POSTGRES_PASSWORD: "q7w8e9",
+      KUMO_PROXY_PASSWORD: "changeme-changeme",
+    });
+    const all = r.errors.join("\n");
+    expect(all).toMatch(/REDIS_PASSWORD is not set/);
+    expect(all).toMatch(/POSTGRES_PASSWORD is too short/);
+    expect(all).toMatch(/KUMO_PROXY_PASSWORD looks like a placeholder/);
+    expect(all).not.toMatch(/changeme|q7w8e9/);
+  });
+  it("warns when alerts or the pair probe are off", () => {
+    const r = run({ ALERT_SMTP_URL: "", PAIR_PROBE_ENABLED: "false" });
+    expect(r.errors).toEqual([]);
+    expect(r.warnings.join("\n")).toMatch(/Email alerts are not configured/);
+    expect(r.warnings.join("\n")).toMatch(/PAIR_PROBE_ENABLED is off/);
   });
 });
