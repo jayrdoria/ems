@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { parseServerEnv } from "@/lib/env";
 import { contentSecurityPolicy } from "./csp";
@@ -59,6 +60,8 @@ describe("page CSP", () => {
 });
 
 describe("deploy check", () => {
+  // Random per run: no credential-looking literals in the repository (secret scanners).
+  const fake = () => randomBytes(12).toString("hex");
   const base = {
     NODE_ENV: "production",
     APP_URL: "https://app.ems-app.test",
@@ -67,11 +70,11 @@ describe("deploy check", () => {
     APP_SERVER_IP: "192.0.2.39",
     KUMO_HOSTNAME: "mx.ems-app.test",
     PAIR_PROBE_ENABLED: "true",
-    ALERT_SMTP_URL: "smtps://alerts:pw@smtp.mail.test:465",
+    ALERT_SMTP_URL: "smtps://alerts@smtp.mail.test:465",
     ALERT_EMAIL_TO: "ops@ems-app.test",
-    POSTGRES_PASSWORD: "8f3a9c2e7b1d4f6a", // gitleaks:allow (test fixture, not a secret)
-    REDIS_PASSWORD: "1c9e4b7a2f8d3e6b", // gitleaks:allow (test fixture, not a secret)
-    KUMO_PROXY_PASSWORD: "5d2a8f1c9b7e3a4d", // gitleaks:allow (test fixture, not a secret)
+    POSTGRES_PASSWORD: fake(),
+    REDIS_PASSWORD: fake(),
+    KUMO_PROXY_PASSWORD: fake(),
     TRACKING_BASE_URL: "https://track.{domain}",
     DATABASE_URL: "postgresql://u:p@db:5432/ems",
     REDIS_URL: "redis://redis:6379",
@@ -83,7 +86,7 @@ describe("deploy check", () => {
     TOKEN_SIGNING_SECRET: "e5f6a7b8".repeat(4),
     MTA_INJECT_URL: "http://kumomta:8000",
     MTA_INJECT_USER: "ems",
-    MTA_INJECT_PASSWORD: "9c8b7a6d5e4f3a2b", // gitleaks:allow (test fixture, not a secret)
+    MTA_INJECT_PASSWORD: fake(),
     MTA_WEBHOOK_SECRET: "0f1e2d3c".repeat(4),
     DASHBOARD_IP_ALLOWLIST: "203.0.113.0/24",
   };

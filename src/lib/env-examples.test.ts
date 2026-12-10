@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
@@ -50,21 +51,25 @@ describe(".env example files", () => {
 
   it("the production template only fails the deploy check on the blanks the owner fills in", () => {
     const raw = Object.fromEntries(prod);
+    // Random per run: no credential-looking literals in the repository (secret scanners).
+    const fake = () => randomBytes(12).toString("hex");
+    const pg = fake();
+    const rd = fake();
     const filled: Record<string, string> = {
       ...raw,
       AUTH_SECRET: "a1b2c3d4".repeat(4),
       AUTH_GOOGLE_ID: "id.apps.googleusercontent.com",
-      AUTH_GOOGLE_SECRET: "g0c5p1x9",
+      AUTH_GOOGLE_SECRET: fake(),
       GOOGLE_ALLOWED_DOMAINS: "company.test",
-      POSTGRES_PASSWORD: "8f3a9c2e7b1d4f6a", // gitleaks:allow (test fixture, not a secret)
-      DATABASE_URL: "postgresql://ems:8f3a9c2e7b1d4f6a@postgres:5432/ems",
-      REDIS_PASSWORD: "1c9e4b7a2f8d3e6b", // gitleaks:allow (test fixture, not a secret)
-      REDIS_URL: "redis://:1c9e4b7a2f8d3e6b@redis:6379/0",
-      MTA_INJECT_PASSWORD: "9c8b7a6d5e4f3a2b", // gitleaks:allow (test fixture, not a secret)
+      POSTGRES_PASSWORD: pg,
+      DATABASE_URL: `postgresql://ems:${pg}@postgres:5432/ems`,
+      REDIS_PASSWORD: rd,
+      REDIS_URL: `redis://:${rd}@redis:6379/0`,
+      MTA_INJECT_PASSWORD: fake(),
       MTA_WEBHOOK_SECRET: "0f1e2d3c".repeat(4),
-      KUMO_PROXY_PASSWORD: "5d2a8f1c9b7e3a4d", // gitleaks:allow (test fixture, not a secret)
+      KUMO_PROXY_PASSWORD: fake(),
       TOKEN_SIGNING_SECRET: "e5f6a7b8".repeat(4),
-      ALERT_SMTP_URL: "smtps://alerts:pw@smtp.mail.test:465",
+      ALERT_SMTP_URL: "smtps://alerts@smtp.mail.test:465",
       ALERT_EMAIL_TO: "ops@company.test",
       ADMIN_EMAILS: "admin@company.test",
     };
