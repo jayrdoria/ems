@@ -19,7 +19,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Progress } from "@/components/ui/progress";
 import type { CampaignAction, CampaignDetail } from "@/hooks/types";
 import {
-  LIVE_STATUSES,
+  isSettling,
   useCampaign,
   useCampaignAction,
   useCampaignSummary,
@@ -190,7 +190,7 @@ function DraftReview({ c, onEdit }: { c: CampaignDetail; onEdit: () => void }) {
 }
 
 function LiveView({ c }: { c: CampaignDetail }) {
-  const live = LIVE_STATUSES.includes(c.status);
+  const live = isSettling(c);
   const summary = useCampaignSummary(c.id, live);
 
   if (summary.isPending) return <TableSkeleton rows={4} />;

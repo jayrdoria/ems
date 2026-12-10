@@ -39,6 +39,10 @@ export async function injectMessage(config: MtaConfig, input: InjectInput): Prom
   const body = JSON.stringify({
     envelope_sender: input.envelopeFrom,
     content: input.raw.toString("utf8"),
+    // The message is final (D10-B). Without this KumoMTA renders the content as a Jinja
+    // template: unknown merge tags such as {{customer.id}} from other tools fail the message,
+    // and sender-controlled text would be evaluated by the MTA (template injection).
+    template_dialect: "Static",
     recipients: [{ email: input.to, metadata: { ems_id: input.emsId } }],
     // Carry our id into the supplemental trace header so ARF reports map back (ADR-0002).
     trace_headers: {

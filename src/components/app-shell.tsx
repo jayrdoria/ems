@@ -19,13 +19,15 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import type { ReactNode } from "react";
+import { signOut } from "next-auth/react";
+import { useState, type ReactNode } from "react";
 import { cn } from "cn";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import type { Me } from "@/hooks/types";
 import { KillSwitchBanner } from "@/components/kill-switch-banner";
+import { ThemeToggle } from "@/components/theme-toggle";
 import { useUiStore } from "@/stores/ui";
 
 interface NavItem {
@@ -119,7 +121,8 @@ function Nav({ user, onNavigate }: { user: Me; onNavigate?: () => void }) {
   );
 }
 
-function UserBlock({ user, signOut }: { user: Me; signOut: () => Promise<void> }) {
+function UserBlock({ user }: { user: Me }) {
+  const [signingOut, setSigningOut] = useState(false);
   return (
     <div className="flex flex-col gap-2 border-t pt-4">
       <div className="min-w-0 px-2">
@@ -135,12 +138,22 @@ function UserBlock({ user, signOut }: { user: Me; signOut: () => Promise<void> }
           </Badge>
         </div>
       </div>
-      <form action={signOut}>
-        <Button type="submit" variant="ghost" size="sm" className="w-full justify-start">
-          <LogOutIcon />
-          Sign out
-        </Button>
-      </form>
+      <ThemeToggle className="mx-2 self-start" />
+      {/* Auth.js sign-out endpoint, not a server action: an action id can go stale after a
+          deploy while the page is open ("Server Action … was not found"). */}
+      <Button
+        variant="ghost"
+        size="sm"
+        className="w-full justify-start"
+        disabled={signingOut}
+        onClick={() => {
+          setSigningOut(true);
+          void signOut({ redirectTo: "/login" });
+        }}
+      >
+        <LogOutIcon />
+        {signingOut ? "Signing out…" : "Sign out"}
+      </Button>
     </div>
   );
 }
@@ -155,15 +168,7 @@ function Brand() {
 }
 
 /** Sidebar on desktop, top bar + slide-over menu on mobile. */
-export function AppShell({
-  user,
-  signOut,
-  children,
-}: {
-  user: Me;
-  signOut: () => Promise<void>;
-  children: ReactNode;
-}) {
+export function AppShell({ user, children }: { user: Me; children: ReactNode }) {
   const open = useUiStore((s) => s.mobileNavOpen);
   const setOpen = useUiStore((s) => s.setMobileNavOpen);
 
@@ -174,7 +179,7 @@ export function AppShell({
         <div className="flex-1 overflow-y-auto">
           <Nav user={user} />
         </div>
-        <UserBlock user={user} signOut={signOut} />
+        <UserBlock user={user} />
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
@@ -194,7 +199,7 @@ export function AppShell({
             <div className="flex-1 overflow-y-auto">
               <Nav user={user} onNavigate={() => setOpen(false)} />
             </div>
-            <UserBlock user={user} signOut={signOut} />
+            <UserBlock user={user} />
           </SheetContent>
         </Sheet>
 

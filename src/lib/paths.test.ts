@@ -28,6 +28,6 @@ describe("safeCallbackPath", () => {
     undefined,
     42,
   ])("falls back for %s", (value) => {
-    expect(safeCallbackPath(value)).toBe("/");
+    expect(safeCallbackPath(value)).toBe("/dashboard");
   });
 });

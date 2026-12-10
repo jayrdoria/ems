@@ -22,9 +22,9 @@ test("operator: import → template → test send → campaign → dashboard num
   await test.step("sign in with password", async () => {
     await page.goto("/login");
     await page.getByLabel("Email").fill(credentials.email);
-    await page.getByLabel("Password").fill(credentials.password);
-    await page.getByRole("button", { name: "Sign in with password" }).click();
-    await expect(page).toHaveURL(/\/dashboard$/);
+    await page.getByLabel("Password", { exact: true }).fill(credentials.password);
+    await page.getByRole("button", { name: "Sign in", exact: true }).click();
+    await expect(page).toHaveURL(/\/dashboard$/, { timeout: 60_000 }); // first dev compile is slow
     await expect(page.getByRole("heading", { name: "Dashboard" })).toBeVisible();
     await page.getByRole("link", { name: "Lists & contacts" }).click();
     await expect(page.getByRole("heading", { name: "Lists & contacts" })).toBeVisible();
@@ -138,7 +138,8 @@ test("operator: import → template → test send → campaign → dashboard num
 
     // Dispatcher → KumoMTA → mock receiver → delivery webhook → events.
     await expect(page.getByText("Completed", { exact: true })).toBeVisible({ timeout: 90_000 });
-    await expect(page.getByTestId("stat-delivered")).toContainText("3", { timeout: 60_000 });
+    // Delivery reports arrive after "Completed" (the webhook lags the MTA): the page keeps polling.
+    await expect(page.getByTestId("stat-delivered-value")).toHaveText("3", { timeout: 60_000 });
   });
 
   await test.step("the campaign's numbers show on the dashboard", async () => {

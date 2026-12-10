@@ -11,7 +11,7 @@ export function isPublicPath(pathname: string): boolean {
 }
 
 /** Only same-site relative paths ("/x", not "//x" or "http://…") are allowed as post-login targets. */
-export function safeCallbackPath(value: unknown, fallback = "/"): string {
+export function safeCallbackPath(value: unknown, fallback = "/dashboard"): string {
   if (typeof value !== "string") return fallback;
   if (!value.startsWith("/") || value.startsWith("//") || value.startsWith("/\\")) return fallback;
   if (value.startsWith("/login") || value.startsWith("/api/")) return fallback;

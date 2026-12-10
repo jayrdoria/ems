@@ -30,7 +30,14 @@ export const pairActionParams = z.object({
 export const pairActionBody = z.object({ reason: z.string().trim().max(300).optional() }).strict();
 export const updatePairSchema = z
   .object({
-    capOverride: z.number().int().min(0).max(10_000_000).nullable().optional(),
+    /** Lowers the plan's daily cap (never raises it). 0 is refused: use pause to stop a pair. */
+    capOverride: z
+      .number()
+      .int()
+      .min(1, "Use pause to stop a pair instead of a limit of 0")
+      .max(10_000_000)
+      .nullable()
+      .optional(),
     brandId: z.string().uuid().nullable().optional(),
     /** Manual correction of the warmup position (audited). */
     warmupDay: z.number().int().min(1).max(365).optional(),

@@ -10,9 +10,9 @@ const { admin } = JSON.parse(
 test("admin screens load", async ({ page }) => {
   await page.goto("/login");
   await page.getByLabel("Email").fill(admin.email);
-  await page.getByLabel("Password").fill(admin.password);
-  await page.getByRole("button", { name: "Sign in with password" }).click();
-  await expect(page).toHaveURL(/\/dashboard$/);
+  await page.getByLabel("Password", { exact: true }).fill(admin.password);
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(page).toHaveURL(/\/dashboard$/, { timeout: 60_000 }); // first dev compile is slow
 
   const screens: [string, string, RegExp | string][] = [
     ["Approvals", "Approvals", /Nothing to approve|Approve/],
@@ -27,4 +27,10 @@ test("admin screens load", async ({ page }) => {
     await expect(page.getByText(content).first()).toBeVisible();
     await expect(page.getByText("Could not load this data")).toHaveCount(0);
   }
+
+  // Sign out uses the Auth.js endpoint (no server action that can go stale after a deploy).
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await expect(page).toHaveURL(/\/login/, { timeout: 30_000 });
+  await page.goto("/dashboard");
+  await expect(page).toHaveURL(/\/login/);
 });

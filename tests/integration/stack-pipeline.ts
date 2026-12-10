@@ -62,7 +62,7 @@ async function main(): Promise<void> {
     name: `Stack ${tag}`,
     brandId: brand.id,
     source: "MANUAL",
-    html: `<p>Hi {{first_name|there}}</p><p><a href="https://example.com/stack">Link</a></p><p><a href="{{unsubscribe_url}}">Unsubscribe</a></p>`,
+    html: `<p>Hi {{first_name|there}} {{customer.id}}</p><p><a href="https://example.com/stack">Link</a></p><p><a href="{{unsubscribe_url}}">Unsubscribe</a></p>`,
   });
   const list = await prisma.contactList.create({ data: { name: `Stack ${tag}` } });
   const emails = CASES.map((c) => `${c.prefix}-${tag}@example.com`);

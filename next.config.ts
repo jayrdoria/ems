@@ -21,6 +21,14 @@ const nextConfig: NextConfig = {
   output: "standalone",
   poweredByHeader: false,
   reactStrictMode: true,
+  // Node-only queue library: load it from node_modules at runtime instead of bundling it
+  // (bundling trips over its optional @valkey/valkey-glide client).
+  serverExternalPackages: ["bullmq"],
+  // Home is the dashboard. A plain HTTP redirect, so it works the same on a full page load and
+  // on the client navigation that follows sign-in.
+  async redirects() {
+    return [{ source: "/", destination: "/dashboard", permanent: false }];
+  },
   async headers() {
     return [
       { source: "/:path*", headers: securityHeaders },

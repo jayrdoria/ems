@@ -5,6 +5,7 @@ const MESSAGES: Record<string, string> = {
   CredentialsSignin: "Email or password is incorrect.",
   rate_limited: "Too many sign-in attempts. Wait 15 minutes and try again.",
   AccessDenied: "Access denied.",
+  stale: "This page was updated. Reloading…",
 };
 
 export function loginErrorMessage(code: string | undefined): string | null {

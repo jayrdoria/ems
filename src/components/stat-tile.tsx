@@ -32,7 +32,12 @@ export function StatTile({
             <TooltipContent className="max-w-64">{help}</TooltipContent>
           </Tooltip>
         </CardDescription>
-        <CardTitle className="text-2xl tabular-nums">{value}</CardTitle>
+        <CardTitle
+          className="text-2xl tabular-nums"
+          data-testid={testId ? `${testId}-value` : undefined}
+        >
+          {value}
+        </CardTitle>
       </CardHeader>
       {sub ? <CardContent className="text-muted-foreground px-4 text-xs">{sub}</CardContent> : null}
     </Card>

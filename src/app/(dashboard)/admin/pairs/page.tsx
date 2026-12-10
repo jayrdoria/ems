@@ -23,6 +23,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
+import { Switch } from "@/components/ui/switch";
 import { Label } from "@/components/ui/label";
 import {
   Select,
@@ -39,7 +40,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import type { Pair } from "@/hooks/types";
+import type { Pair, WarmupPlan } from "@/hooks/types";
 import { usePairAction, usePairs, useUpdatePair, useWarmupPlans } from "@/hooks/use-admin";
 import { errorMessage } from "@/lib/api-client";
 import { fmtNumber } from "@/lib/format";
@@ -128,21 +129,50 @@ function ActionDialog({
   );
 }
 
+/** The plan's cap for a warmup day (same rule as the server's stageCap). */
+function planCapFor(plan: WarmupPlan | undefined, day: number): number | null {
+  if (!plan || !Number.isInteger(day) || day < 1) return null;
+  const stage = plan.stages.find((s) => day >= s.dayFrom && (s.dayTo === null || day <= s.dayTo));
+  return stage?.dailyCap ?? 0;
+}
+
 function EditDialog({ pair, onClose }: { pair: Pair; onClose: () => void }) {
   const plans = useWarmupPlans();
   const update = useUpdatePair();
-  const [cap, setCap] = useState(pair.warmup.capOverride?.toString() ?? "");
   const [brandId, setBrandId] = useState<string | null>(pair.brand?.id ?? null);
-  const [day, setDay] = useState(pair.warmup.day?.toString() ?? "");
-  const [planId, setPlanId] = useState("");
+  const [day, setDay] = useState(pair.warmup.day?.toString() ?? "1");
+  const [planId, setPlanId] = useState<string | null>(null);
+  const [limitOn, setLimitOn] = useState(pair.warmup.capOverride !== null);
+  const [limit, setLimit] = useState(pair.warmup.capOverride?.toString() ?? "");
+
+  const plan =
+    plans.data?.find((p) => p.id === planId) ??
+    plans.data?.find((p) => p.name === pair.warmup.planName);
+  const dayNumber = Number(day);
+  const planCap = planCapFor(plan, dayNumber);
+  const limitNumber = Number(limit);
+  const limitError = !limitOn
+    ? null
+    : !limit || !Number.isInteger(limitNumber) || limitNumber < 1
+      ? "Enter at least 1. To stop this pair completely, use Pause instead."
+      : planCap !== null && limitNumber > planCap
+        ? `Can't be higher than the plan's ${fmtNumber(planCap)} for day ${dayNumber}. The limit only goes up as the pair warms up.`
+        : null;
+  const dayError =
+    !Number.isInteger(dayNumber) || dayNumber < 1 || dayNumber > 365
+      ? "Enter a day from 1 to 365."
+      : null;
+  const effective =
+    planCap === null ? null : limitOn && !limitError ? Math.min(planCap, limitNumber) : planCap;
 
   function submit(e: FormEvent) {
     e.preventDefault();
-    const capValue = cap === "" ? null : Number(cap);
+    if (limitError || dayError) return;
+    const capOverride = limitOn ? limitNumber : null;
     const patch = {
-      ...(capValue !== pair.warmup.capOverride ? { capOverride: capValue } : {}),
+      ...(capOverride !== pair.warmup.capOverride ? { capOverride } : {}),
       ...(brandId !== (pair.brand?.id ?? null) ? { brandId } : {}),
-      ...(day && Number(day) !== pair.warmup.day ? { warmupDay: Number(day) } : {}),
+      ...(dayNumber !== pair.warmup.day ? { warmupDay: dayNumber } : {}),
       ...(planId ? { warmupPlanId: planId } : {}),
     };
     if (Object.keys(patch).length === 0) return onClose();
@@ -160,14 +190,15 @@ function EditDialog({ pair, onClose }: { pair: Pair; onClose: () => void }) {
 
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="sm:max-w-md">
-        <form className="space-y-4" onSubmit={submit}>
+      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-lg">
+        <form className="space-y-5" onSubmit={submit}>
           <DialogHeader>
             <DialogTitle>
               Pair {pair.number} · {pair.domain.name}
             </DialogTitle>
             <DialogDescription>All changes are recorded in the audit log.</DialogDescription>
           </DialogHeader>
+
           <div className="space-y-2">
             <Label htmlFor="p-brand">Brand</Label>
             <BrandSelect
@@ -178,52 +209,98 @@ function EditDialog({ pair, onClose }: { pair: Pair; onClose: () => void }) {
               anyLabel="Shared by all brands"
             />
           </div>
-          <div className="space-y-2">
-            <Label htmlFor="p-plan">Warmup plan</Label>
-            <Select value={planId} onValueChange={setPlanId}>
-              <SelectTrigger id="p-plan" className="w-full">
-                <SelectValue placeholder={pair.warmup.planName ?? "No plan"} />
-              </SelectTrigger>
-              <SelectContent>
-                {plans.data?.map((p) => (
-                  <SelectItem key={p.id} value={p.id}>
-                    {p.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-          <div className="grid grid-cols-2 gap-4">
-            <div className="space-y-2">
-              <Label htmlFor="p-day">Warmup day</Label>
-              <Input
-                id="p-day"
-                type="number"
-                min={1}
-                max={365}
-                value={day}
-                onChange={(e) => setDay(e.target.value)}
-              />
+
+          <fieldset className="space-y-3 rounded-xl border p-3">
+            <legend className="px-1 text-sm font-medium">Warmup</legend>
+            <p className="text-muted-foreground text-xs">
+              A new pair starts with a small daily limit that grows step by step, so mailbox
+              providers learn to trust it. Each night EMS moves the pair to the next day if bounces
+              and complaints stayed low, or holds / steps it back if not.
+            </p>
+            <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_7rem]">
+              <div className="space-y-2">
+                <Label htmlFor="p-plan">Plan</Label>
+                <Select value={planId ?? ""} onValueChange={setPlanId}>
+                  <SelectTrigger id="p-plan" className="w-full">
+                    <SelectValue placeholder={pair.warmup.planName ?? "No plan"} />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {plans.data?.map((p) => (
+                      <SelectItem key={p.id} value={p.id}>
+                        {p.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="p-day">Day</Label>
+                <Input
+                  id="p-day"
+                  type="number"
+                  min={1}
+                  max={365}
+                  value={day}
+                  onChange={(e) => setDay(e.target.value)}
+                  aria-invalid={dayError ? true : undefined}
+                />
+              </div>
             </div>
-            <div className="space-y-2">
-              <Label htmlFor="p-cap">Cap override / day</Label>
-              <Input
-                id="p-cap"
-                type="number"
-                min={0}
-                placeholder="Plan cap"
-                value={cap}
-                onChange={(e) => setCap(e.target.value)}
-              />
+            {dayError ? (
+              <p className="text-destructive text-xs">{dayError}</p>
+            ) : planCap !== null ? (
+              <p className="text-sm">
+                Day {dayNumber} allows <strong>{fmtNumber(planCap)}</strong> emails per day.
+                <span className="text-muted-foreground">
+                  {" "}
+                  Change the day only to fix a mistake.
+                </span>
+              </p>
+            ) : null}
+          </fieldset>
+
+          <fieldset className="space-y-3 rounded-xl border p-3">
+            <legend className="px-1 text-sm font-medium">Extra limit (optional)</legend>
+            <div className="flex items-start gap-3">
+              <Switch id="p-limit-on" checked={limitOn} onCheckedChange={setLimitOn} />
+              <div className="space-y-1">
+                <Label htmlFor="p-limit-on">Send less than the warmup plan allows</Label>
+                <p className="text-muted-foreground text-xs">
+                  Only lowers the limit, never raises it. Stays on until you switch it off, even as
+                  warmup grows.
+                </p>
+              </div>
             </div>
-          </div>
-          <p className="text-muted-foreground text-xs">
-            Warmup day normally moves by itself each night when the pair passes the health gates.
-            Change it only to correct a mistake. The cap override can only lower the plan&apos;s
-            cap, never raise it; leave it empty to use the plan&apos;s cap.
-          </p>
+            {limitOn ? (
+              <div className="space-y-2">
+                <Label htmlFor="p-limit">Max emails per day</Label>
+                <Input
+                  id="p-limit"
+                  type="number"
+                  min={1}
+                  max={planCap ?? undefined}
+                  value={limit}
+                  onChange={(e) => setLimit(e.target.value)}
+                  aria-invalid={limitError ? true : undefined}
+                  className="max-w-40"
+                />
+                {limitError ? <p className="text-destructive text-xs">{limitError}</p> : null}
+              </div>
+            ) : null}
+          </fieldset>
+
+          {effective !== null ? (
+            <p
+              className="bg-muted/60 rounded-lg px-3 py-2 text-sm"
+              data-testid="pair-effective-limit"
+            >
+              This pair can send up to <strong>{fmtNumber(effective)}</strong> emails per day
+              {pair.status !== "ACTIVE" ? " once it is active" : ""}.
+            </p>
+          ) : null}
+
           <DialogFooter>
-            <Button type="submit" disabled={update.isPending}>
+            <Button type="submit" disabled={update.isPending || Boolean(limitError || dayError)}>
               Save
             </Button>
           </DialogFooter>
@@ -291,7 +368,7 @@ export default function PairsPage() {
                     <p className="text-muted-foreground text-xs">
                       {p.warmup.planName ?? "No plan"}
                       {p.warmup.capOverride !== null
-                        ? ` · override ${fmtNumber(p.warmup.capOverride)}`
+                        ? ` · limited to ${fmtNumber(p.warmup.capOverride)}/day`
                         : ""}
                     </p>
                   </TableCell>

@@ -32,7 +32,8 @@
     "e2e:setup": "tsx scripts/e2e-setup.ts",
     "check:deploy": "tsx scripts/check-deploy.ts",
     "test:stack": "tsx tests/integration/stack-pipeline.ts",
-    "load-test": "tsx scripts/load-test.ts"
+    "load-test": "tsx scripts/load-test.ts",
+    "load-test:cleanup": "tsx scripts/load-cleanup.ts"
   },
   "dependencies": {
     "@node-rs/argon2": "^2.2.2",

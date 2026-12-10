@@ -23,6 +23,19 @@ export const campaignKeys = {
 /** Statuses where numbers move: poll while in one of them. */
 export const LIVE_STATUSES: readonly CampaignStatus[] = ["SCHEDULED", "SENDING", "PAUSED"];
 
+/** Delivery, bounce and complaint reports keep arriving for a while after a campaign completes. */
+const SETTLE_MS = 15 * 60_000;
+
+/** Numbers still move: sending, or completed less than 15 minutes ago. */
+export function isSettling(c: { status: CampaignStatus; completedAt: string | null }): boolean {
+  if (LIVE_STATUSES.includes(c.status)) return true;
+  return (
+    c.status === "COMPLETED" &&
+    c.completedAt !== null &&
+    Date.now() - Date.parse(c.completedAt) < SETTLE_MS
+  );
+}
+
 export const useCampaigns = () =>
   useQuery({
     queryKey: campaignKeys.all,
@@ -38,8 +51,7 @@ export const useCampaign = (id: string) =>
       api<{ campaign: CampaignDetail; estimatedRecipients: number | null }>(
         `/api/v1/campaigns/${id}`,
       ),
-    refetchInterval: (q) =>
-      q.state.data && LIVE_STATUSES.includes(q.state.data.campaign.status) ? 3_000 : false,
+    refetchInterval: (q) => (q.state.data && isSettling(q.state.data.campaign) ? 3_000 : false),
   });
 
 export const useCampaignSummary = (id: string, live: boolean) =>

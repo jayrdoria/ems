@@ -31,6 +31,8 @@ describe("injectMessage", () => {
       `Basic ${Buffer.from(`ems:${config.password}`).toString("base64")}`,
     );
     const body = JSON.parse(String(init.body));
+    // The content must never be rendered by KumoMTA's template engine.
+    expect(body.template_dialect).toBe("Static");
     expect(body).toMatchObject({
       envelope_sender: "bounces@bounce.sender1.test",
       content: "Subject: x\r\n\r\nbody",

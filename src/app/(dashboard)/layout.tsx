@@ -1,6 +1,5 @@
 import { redirect } from "next/navigation";
 import type { ReactNode } from "react";
-import { signOut } from "@/auth";
 import { AppShell } from "@/components/app-shell";
 import { Providers } from "@/components/providers";
 import { SessionUserProvider } from "@/components/session-user";
@@ -16,17 +15,10 @@ export default async function DashboardLayout({ children }: { children: ReactNod
   const user = await getSessionUser();
   if (!user) redirect("/login");
 
-  async function signOutAction() {
-    "use server";
-    await signOut({ redirectTo: "/login" });
-  }
-
   return (
     <Providers>
       <SessionUserProvider user={user}>
-        <AppShell user={user} signOut={signOutAction}>
-          {children}
-        </AppShell>
+        <AppShell user={user}>{children}</AppShell>
       </SessionUserProvider>
     </Providers>
   );

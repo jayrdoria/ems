@@ -10,8 +10,8 @@ const ICON: Record<
   CheckStatus,
   { icon: typeof CircleCheckIcon; label: string; className: string }
 > = {
-  ok: { icon: CircleCheckIcon, label: "OK", className: "text-emerald-600" },
-  warn: { icon: CircleAlertIcon, label: "Check", className: "text-amber-600" },
+  ok: { icon: CircleCheckIcon, label: "OK", className: "text-emerald-600 dark:text-emerald-400" },
+  warn: { icon: CircleAlertIcon, label: "Check", className: "text-amber-600 dark:text-amber-400" },
   fail: { icon: CircleXIcon, label: "Blocking", className: "text-destructive" },
 };
 

@@ -21,7 +21,7 @@ import {
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import type { Campaign, Overview, Pair } from "@/hooks/types";
 import { useBrandStats, useKillSwitch, useOverview, usePairs } from "@/hooks/use-admin";
-import { useCampaigns, useCampaignSummary } from "@/hooks/use-campaigns";
+import { isSettling, useCampaigns, useCampaignSummary } from "@/hooks/use-campaigns";
 import { fmtDateTime, fmtNumber, fmtPercent } from "@/lib/format";
 
 const RANGES = { "7": "7 days", "30": "30 days", "90": "90 days" } as const;
@@ -102,7 +102,7 @@ function useWarnings(pairs: Pair[] | undefined, campaigns: Campaign[] | undefine
 
 function RecentCampaignRow({ c }: { c: Campaign }) {
   const started = c.status !== "DRAFT" && c.status !== "PENDING_APPROVAL";
-  const summary = useCampaignSummary(c.id, c.status === "SENDING");
+  const summary = useCampaignSummary(c.id, isSettling(c));
   const s = started ? summary.data : undefined;
   return (
     <TableRow>
@@ -167,7 +167,10 @@ export default function DashboardPage() {
           <CardContent>
             {warnings.length === 0 ? (
               <p className="flex items-center gap-2 text-sm">
-                <CircleCheckIcon className="size-4 text-emerald-600" aria-hidden />
+                <CircleCheckIcon
+                  className="size-4 text-emerald-600 dark:text-emerald-400"
+                  aria-hidden
+                />
                 Nothing needs attention.
               </p>
             ) : (
@@ -175,7 +178,7 @@ export default function DashboardPage() {
                 {warnings.map((w) => (
                   <li key={w.key} className="flex items-start gap-2 text-sm">
                     <CircleAlertIcon
-                      className="mt-0.5 size-4 shrink-0 text-amber-600"
+                      className="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-400"
                       aria-hidden
                     />
                     <span>

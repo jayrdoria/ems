@@ -27,7 +27,7 @@ export default auth((req) => {
     return new NextResponse("Not found", { status: 404 });
   }
   if (pathname === "/login" && signedIn) {
-    return NextResponse.redirect(new URL("/", req.nextUrl));
+    return NextResponse.redirect(new URL("/dashboard", req.nextUrl));
   }
   if (publicPath || signedIn) return withCsp(req);
 
