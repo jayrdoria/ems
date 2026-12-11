@@ -1,11 +1,11 @@
 name: CI
 
 on:
-  # main runs CI through the Deploy workflow (workflow_call), which deploys only when it passes.
-  push:
-    branches: [staging]
+  # CI runs once per release: the Deploy workflow (push to main) calls it and deploys only when it
+  # passes. Pushes to staging run nothing; run it by hand (Actions → CI → Run workflow) if wanted.
   pull_request:
   workflow_call:
+  workflow_dispatch:
 
 permissions:
   contents: read

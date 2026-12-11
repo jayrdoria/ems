@@ -87,6 +87,13 @@ Date: 2026-12-10 · Branch: `staging` · Commits: `1bd3526` (production setup), 
 
 - **Decision:** for now only the pre-deploy database dumps on the same disk; `golive:check` warns about it.
 - **Accepted cost:** losing the disk would lose the suppression list. To be set up before the first real campaign.
+- **Follow-up (2026-12-11):** only the last 2 pre-deploy dumps are kept (owner's choice), and the deploy stops with an alert, before changing anything, when free disk space is under twice the last dump (at least 1 GB).
+
+### 16. CI runs once per release, not on every staging push
+
+- **Decision (2026-12-11):** pushes to `staging` no longer start CI; the Deploy workflow (push to `main`) runs the full CI first and deploys only when it passes. CI can still be run by hand on any branch.
+- **Why:** the same checks ran twice per release; the owner releases `staging` to `main` with a fast-forward, so the commit that deploys is the one that was checked.
+- **Accepted cost:** a failing check shows up at release time instead of right after the push; nothing is deployed, and the fix goes to `staging` and is released again.
 
 ## Out of scope
 

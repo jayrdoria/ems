@@ -66,7 +66,7 @@ Verify: `curl -sI https://<app-host>/login` and `curl -sI https://<app-host>/api
 | S1  | Secrets only in `.env` (gitignored), `env_file: .env` in Compose, `.env.example` with empty values                                  | repo root                  | `git check-ignore .env`                       |
 | S2  | Env validated at boot; error messages name keys, never values                                                                       | `src/lib/env.ts`           | `env.test.ts`                                 |
 | S3  | gitleaks on the full history in CI; locally: `docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.30.1 git /repo --redact` | `.github/workflows/ci.yml` | 2026-12-09: no leaks (history + working tree) |
-| S4  | CI: lint, typecheck, format, unit tests, build, integration tests (Postgres + Redis services, per-run random secrets), gitleaks     | `.github/workflows/ci.yml` | CI run on `staging`                           |
+| S4  | CI: lint, typecheck, format, unit tests, build, integration tests (Postgres + Redis services, per-run random secrets), gitleaks     | `.github/workflows/ci.yml` | CI run inside every Deploy                    |
 | S5  | pnpm blocks dependency install scripts except an allow-list (Prisma, esbuild); lockfile frozen in CI                                | `package.json`             | CI                                            |
 
 ## Before each production deploy
