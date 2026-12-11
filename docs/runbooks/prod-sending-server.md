@@ -73,3 +73,20 @@ sudo bash /root/ems-setup/deploy/bootstrap/sending-server.sh --check --ip <ip1> 
 `ALL CHECKS PASSED` once the PTR (Leaseweb portal) and the A record (`ems dns:apply`) exist; before
 that, those two lines show WARNING and everything else must be ok. On the app server, the pair's
 row in **Admin → Pairs** shows "Server reachable" within a minute.
+
+## Automatic reboots
+
+Security updates install by themselves; a few only take effect after a reboot. The setup script
+adds a weekly reboot window that reboots **only when an update asked for it** (otherwise nothing
+happens): Sunday from 02:00 UTC, 5 minutes apart per server (`.30` 02:00 … `.38` 02:40), the app
+server last at 03:30 UTC. KumoProxy and the app containers start again by themselves.
+
+Servers set up before this existed get it with (as root or with sudo, setup files copied):
+
+```sh
+bash /root/ems-setup/deploy/bootstrap/sending-server.sh --auto-reboot --ip <ipN>
+bash /root/ems-setup/deploy/bootstrap/app-server.sh --auto-reboot          # app server
+```
+
+Check: `systemctl list-timers ems-reboot-if-needed.timer` shows the next run. Never run
+`do-release-upgrade` (the servers stay on Ubuntu 24.04).

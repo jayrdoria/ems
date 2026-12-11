@@ -6,6 +6,7 @@
 #        --deploy-key "<GitHub deploy public key>" [--dry-run]
 # Step 2: in a NEW terminal, confirm `ssh <name>@<server>` works with your key, then:
 #   bash app-server.sh --lockdown --admin-user <name>          (turns off root + password SSH)
+# Weekly reboot window only (servers set up before it existed): bash app-server.sh --auto-reboot
 # Optional: bash app-server.sh --generate-secrets              (fills empty secrets in /opt/ems/.env,
 #                                                               never prints them)
 #
@@ -16,7 +17,7 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 . "$HERE/lib.sh"
 
 EMS_ROOT=${EMS_ROOT:-/opt/ems}
-ADMIN_USER="" ADMIN_KEY="" DEPLOY_KEY="" LOCKDOWN=0 SECRETS=0
+ADMIN_USER="" ADMIN_KEY="" DEPLOY_KEY="" LOCKDOWN=0 SECRETS=0 AUTO_REBOOT=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --admin-user) ADMIN_USER=$2; shift 2 ;;
@@ -24,8 +25,9 @@ while [ $# -gt 0 ]; do
     --deploy-key) DEPLOY_KEY=$2; shift 2 ;;
     --lockdown) LOCKDOWN=1; shift ;;
     --generate-secrets) SECRETS=1; shift ;;
+    --auto-reboot) AUTO_REBOOT=1; shift ;;
     --dry-run) DRY_RUN=1; shift ;;
-    -h | --help) sed -n '2,14p' "$0"; exit 0 ;;
+    -h | --help) sed -n '2,13p' "$0"; exit 0 ;;
     *) fail "unknown option $1 (see --help)" ;;
   esac
 done
@@ -65,6 +67,14 @@ if [ "$SECRETS" = 1 ]; then
   exit 0
 fi
 
+# The app server reboots last in the weekly window (sending servers: Sunday 02:00-02:45 UTC).
+APP_REBOOT_WINDOW="Sun *-*-* 03:30:00 UTC"
+if [ "$AUTO_REBOOT" = 1 ]; then
+  setup_auto_reboot "$APP_REBOOT_WINDOW"
+  summary
+  exit 0
+fi
+
 # --- step 2: lock SSH down -------------------------------------------------------------------
 if [ "$LOCKDOWN" = 1 ]; then
   [ -n "$ADMIN_USER" ] || fail "--admin-user is required"
@@ -85,6 +95,7 @@ apt_install ca-certificates curl gnupg ufw fail2ban unattended-upgrades certbot 
 setup_timezone
 setup_swap 4G
 setup_unattended_upgrades
+setup_auto_reboot "$APP_REBOOT_WINDOW"
 
 echo "== Users"
 setup_admin_user "$ADMIN_USER" "$ADMIN_KEY"

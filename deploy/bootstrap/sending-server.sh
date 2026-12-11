@@ -10,6 +10,8 @@
 # Step 3: in a NEW terminal confirm `ssh <name>@<server>` works with your key, then:
 #   bash sending-server.sh --lockdown --admin-user <name>
 #   bash sending-server.sh --check --ip <ip1> --hostname mail1.<domain1>
+# Weekly reboot window only (servers set up before it existed):
+#   bash sending-server.sh --auto-reboot --ip <ip1>
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 # shellcheck source-path=SCRIPTDIR source=lib.sh
@@ -17,7 +19,7 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 
 PROXY_DIR=/opt/kumo-proxy
 IMAGE=ghcr.io/kumocorp/kumomta:2026.09.29-b90d8bc1
-IP="" HOSTNAME_FQDN="" APP_IP="" ADMIN_USER="" ADMIN_KEY="" LOCKDOWN=0 CHECK=0
+IP="" HOSTNAME_FQDN="" APP_IP="" ADMIN_USER="" ADMIN_KEY="" LOCKDOWN=0 CHECK=0 AUTO_REBOOT=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --ip) IP=$2; shift 2 ;;
@@ -27,6 +29,7 @@ while [ $# -gt 0 ]; do
     --admin-key) ADMIN_KEY=$2; shift 2 ;;
     --lockdown) LOCKDOWN=1; shift ;;
     --check) CHECK=1; shift ;;
+    --auto-reboot) AUTO_REBOOT=1; shift ;;
     --dry-run) DRY_RUN=1; shift ;;
     -h | --help) sed -n '2,14p' "$0"; exit 0 ;;
     *) fail "unknown option $1 (see --help)" ;;
@@ -64,6 +67,17 @@ if [ "$CHECK" = 1 ]; then
   exit 0
 fi
 
+# Sunday from 02:00 UTC, 5 minutes apart by the last number of the IP (never all at once); the
+# app server reboots last, at 03:30.
+reboot_window() { echo "Sun *-*-* 02:$(printf %02d $(( ${IP##*.} % 10 * 5 ))):00 UTC"; }
+
+if [ "$AUTO_REBOOT" = 1 ]; then
+  ipv4 "$IP" || fail "--ip is required (it sets this server's place in the reboot window)"
+  setup_auto_reboot "$(reboot_window)"
+  summary
+  exit 0
+fi
+
 if [ "$LOCKDOWN" = 1 ]; then
   [ -n "$ADMIN_USER" ] || fail "--admin-user is required"
   [ -s "/home/$ADMIN_USER/.ssh/authorized_keys" ] || fail "$ADMIN_USER has no SSH key: run step 1 first"
@@ -82,6 +96,7 @@ echo "== Packages, time, name"
 apt_install ca-certificates curl gnupg ufw fail2ban unattended-upgrades dnsutils
 setup_timezone
 setup_unattended_upgrades
+setup_auto_reboot "$(reboot_window)"
 if [ "$(hostname -f 2>/dev/null || hostname)" = "$HOSTNAME_FQDN" ]; then ok "hostname $HOSTNAME_FQDN"; else change_system "hostname → $HOSTNAME_FQDN"; run_system hostnamectl set-hostname "$HOSTNAME_FQDN"; fi
 
 echo "== Users"

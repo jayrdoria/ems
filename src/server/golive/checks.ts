@@ -4,7 +4,12 @@ import type { ServerEnv } from "@/lib/env";
 import { dnsConfigFromEnv, loadDnsPairs } from "@/server/dns/load";
 import { buildRecords } from "@/server/dns/records";
 import { domainsPassing, publicResolver, verifyRecords, type DnsLookup } from "@/server/dns/verify";
-import { proxyTarget, socks5Probe, type ProbeOutcome } from "@/server/pairs/probe";
+import {
+  proxyAuthFromEnv,
+  proxyTarget,
+  socks5Probe,
+  type ProbeOutcome,
+} from "@/server/pairs/probe";
 import { deployCheck, deployCheckDb } from "@/server/security/deploy-check";
 import { getSetting } from "@/server/settings/service";
 
@@ -222,7 +227,9 @@ export async function runGoLiveChecks(deps: GoLiveDeps): Promise<CheckLine[]> {
       );
     }
 
-    const probe = deps.probe ?? socks5Probe;
+    const auth = proxyAuthFromEnv(e);
+    const probe =
+      deps.probe ?? ((host: string, port: number) => socks5Probe(host, port, undefined, auth));
     for (const p of pairs.filter((x) => x.status !== "DISABLED")) {
       const t = proxyTarget(e.KUMO_PROXY_ADDRESS, { ip: p.ip.address, number: p.number });
       const r = await probe(t.host, t.port);
@@ -230,7 +237,7 @@ export async function runGoLiveChecks(deps: GoLiveDeps): Promise<CheckLine[]> {
         `proxy pair ${p.number}`,
         r.ok ? "pass" : p.number === 10 ? "warn" : "fail",
         r.ok
-          ? `KumoProxy ${t.host}:${t.port} answers`
+          ? `KumoProxy ${t.host}:${t.port} answers${auth ? " and accepts the login" : ""}`
           : `KumoProxy ${t.host}:${t.port}: ${r.detail ?? "no answer"}`,
       );
     }

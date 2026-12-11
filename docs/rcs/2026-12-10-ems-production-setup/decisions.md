@@ -101,6 +101,11 @@ Date: 2026-12-10 · Branch: `staging` · Commits: `1bd3526` (production setup), 
 - **Decision (2026-12-11):** the repository stays public, but no committed file names the real domains, server IPs, hostnames, brands or company. Docs use placeholders (`<app-ip>`, `<domainN>`, Brand A); code and tests use reserved example values. The real values live in a gitignored `private/` folder on the owner's PC and in `/opt/ems/private/` on the app server (`env-sync.ps1 private`). A pre-commit hook and a CI check (list in a GitHub secret) refuse them coming back.
 - **Accepted cost:** older commits still contain them (history not rewritten, owner's call); they become public anyway once DNS, reverse DNS and email headers are live.
 
+### 18. Weekly reboot window and a real proxy login check
+
+- **Decision (2026-12-11):** every server reboots only when an installed update needs it, in a weekly window on Sunday (sending servers 02:00–02:45 UTC, 5 minutes apart; app server 03:30 UTC), so no two servers restart together. The pair probe and `golive:check` now log in to each KumoProxy with the app server’s password (SOCKS5 username/password), so a mistyped password on a sending server shows as a failed probe instead of failed sends.
+- **Accepted cost:** a pair can be unreachable for a minute or two during its reboot; the probe only pauses after 3 missed minutes.
+
 ## Out of scope
 
 - Running anything on the real servers from the development session; DNS, PTR and Leaseweb changes (done through prompts and by the account holder).

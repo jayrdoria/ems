@@ -1,7 +1,12 @@
 import { createServer, type Server } from "node:net";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { alertSender, createEmailAlerter, type Alert } from "@/server/alerts/alerts";
-import { proxyTarget, socks5Probe } from "@/server/pairs/probe";
+import {
+  proxyAuthFromEnv,
+  proxyTarget,
+  socks5Probe,
+  WRONG_PROXY_PASSWORD,
+} from "@/server/pairs/probe";
 import { checkBlocklists } from "./blocklist";
 import { watchdogAlerts, WATCHDOG } from "./watchdog";
 
@@ -144,6 +149,68 @@ describe("KumoProxy probe", () => {
     expect(refused.ok).toBe(false);
     const timeout = await socks5Probe("127.0.0.1", silentPort, 200);
     expect(timeout).toEqual({ ok: false, detail: "no answer within 0.2s" });
+  });
+
+  it("logs in like KumoMTA when a login is given, and reports a wrong password", async () => {
+    // RFC 1929 fake: answers the greeting with "username/password", then checks the login.
+    const good = "right-password-0123456789";
+    const login = createServer((c) => {
+      let greeted = false;
+      c.on("data", (d) => {
+        if (!greeted) {
+          greeted = true;
+          c.write(Buffer.from([0x05, d.includes(0x02) ? 0x02 : 0xff]));
+          return;
+        }
+        const ulen = d[1] ?? 0;
+        const user = d.subarray(2, 2 + ulen).toString();
+        const plen = d[2 + ulen] ?? 0;
+        const password = d.subarray(3 + ulen, 3 + ulen + plen).toString();
+        c.write(Buffer.from([0x01, user === "ems" && password === good ? 0x00 : 0x01]));
+      });
+    });
+    await new Promise<void>((r) => login.listen(0, "127.0.0.1", r));
+    const port = (login.address() as { port: number }).port;
+    try {
+      expect(await socks5Probe("127.0.0.1", port, 2000, { user: "ems", password: good })).toEqual({
+        ok: true,
+      });
+      expect(
+        await socks5Probe("127.0.0.1", port, 2000, { user: "ems", password: "wrong-password-xyz" }),
+      ).toEqual({ ok: false, detail: WRONG_PROXY_PASSWORD });
+      // Without a login only the greeting is checked (local stacks).
+      expect(await socks5Probe("127.0.0.1", port, 2000)).toEqual({ ok: true });
+    } finally {
+      login.close();
+    }
+  });
+
+  it("treats a proxy that needs no login as up, and one without password login as down", async () => {
+    const auth = { user: "ems", password: "x".repeat(20) };
+    const noPw = createServer((c) => c.once("data", () => c.write(Buffer.from([0x05, 0xff]))));
+    const open = createServer((c) => c.once("data", () => c.write(Buffer.from([0x05, 0x00]))));
+    await new Promise<void>((r) => noPw.listen(0, "127.0.0.1", r));
+    await new Promise<void>((r) => open.listen(0, "127.0.0.1", r));
+    try {
+      const noPwPort = (noPw.address() as { port: number }).port;
+      const openPort = (open.address() as { port: number }).port;
+      expect(await socks5Probe("127.0.0.1", noPwPort, 2000, auth)).toEqual({
+        ok: false,
+        detail: "the proxy offers no password login",
+      });
+      expect(await socks5Probe("127.0.0.1", openPort, 2000, auth)).toEqual({ ok: true });
+    } finally {
+      noPw.close();
+      open.close();
+    }
+  });
+
+  it("builds the login only when user and password are both set", () => {
+    expect(
+      proxyAuthFromEnv({ KUMO_PROXY_USER: "ems", KUMO_PROXY_PASSWORD: "p".repeat(20) }),
+    ).toEqual({ user: "ems", password: "p".repeat(20) });
+    expect(proxyAuthFromEnv({ KUMO_PROXY_USER: "ems" })).toBeUndefined();
+    expect(proxyAuthFromEnv({})).toBeUndefined();
   });
 
   it("fills the address template per pair", () => {

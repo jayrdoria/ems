@@ -10,7 +10,8 @@ import { formatUtcDay } from "@/server/time";
 
 /**
  * Pair health probe (ADR-0008, D8). Every minute the worker opens a TCP connection to each pair's
- * KumoProxy and sends a SOCKS5 greeting; any SOCKS5 answer means the server and proxy are up.
+ * KumoProxy, sends a SOCKS5 greeting and (with KUMO_PROXY_USER/PASSWORD set) logs in like KumoMTA;
+ * a wrong password on a server counts as a failure, so it is caught before any mail is sent.
  *  - 3 failures in a row → an ACTIVE pair is paused (kind UNREACHABLE): dispatch moves its new
  *    recipients to the healthy pairs, KumoMTA holds what is already queued for it.
  *  - healthy again for 10 minutes → an UNREACHABLE pause is lifted automatically, at most 3 times
@@ -29,15 +30,30 @@ export interface ProbeOutcome {
   detail?: string;
 }
 
-/** TCP connect + SOCKS5 greeting (offering no-auth and username/password). */
+/** The SOCKS5 login KumoMTA uses (KUMO_PROXY_USER / KUMO_PROXY_PASSWORD). */
+export interface ProxyAuth {
+  user: string;
+  password: string;
+}
+
+export const WRONG_PROXY_PASSWORD =
+  "the proxy refused the login: KUMO_PROXY_PASSWORD on that server differs from the app server's";
+
+/**
+ * TCP connect + SOCKS5 greeting. With `auth`, also logs in (RFC 1929) exactly as KumoMTA will, so a
+ * wrong password on a sending server shows here instead of only when mail is sent. The password is
+ * only sent to the proxy, never logged.
+ */
 export function socks5Probe(
   host: string,
   port: number,
   timeoutMs: number = PROBE.timeoutMs,
+  auth?: ProxyAuth,
 ): Promise<ProbeOutcome> {
   return new Promise((resolve) => {
     const socket = new Socket();
     let settled = false;
+    let loginSent = false;
     const done = (outcome: ProbeOutcome) => {
       if (settled) return;
       settled = true;
@@ -50,12 +66,44 @@ export function socks5Probe(
     socket.once("error", (err: NodeJS.ErrnoException) =>
       done({ ok: false, detail: err.code ?? err.message }),
     );
-    socket.once("data", (data: Buffer) => {
-      if (data[0] === 0x05) done({ ok: true });
-      else done({ ok: false, detail: "answered, but not as a SOCKS5 proxy" });
+    socket.on("data", (data: Buffer) => {
+      if (loginSent) {
+        // RFC 1929 reply: [version 1, status 0 = accepted]
+        done(data[1] === 0x00 ? { ok: true } : { ok: false, detail: WRONG_PROXY_PASSWORD });
+        return;
+      }
+      if (data[0] !== 0x05)
+        return done({ ok: false, detail: "answered, but not as a SOCKS5 proxy" });
+      if (!auth) return done({ ok: true });
+      if (data[1] === 0x00) return done({ ok: true }); // proxy needs no login
+      if (data[1] !== 0x02)
+        return done({ ok: false, detail: "the proxy offers no password login" });
+      const user = Buffer.from(auth.user);
+      const password = Buffer.from(auth.password);
+      loginSent = true;
+      socket.write(
+        Buffer.concat([
+          Buffer.from([0x01, user.length]),
+          user,
+          Buffer.from([password.length]),
+          password,
+        ]),
+      );
     });
-    socket.connect(port, host, () => socket.write(Buffer.from([0x05, 0x02, 0x00, 0x02])));
+    // Offer username/password only when we can log in; otherwise no-auth and username/password.
+    const greeting = auth ? [0x05, 0x01, 0x02] : [0x05, 0x02, 0x00, 0x02];
+    socket.connect(port, host, () => socket.write(Buffer.from(greeting)));
   });
+}
+
+/** The login from env, when both parts are set (production); otherwise greeting-only probes. */
+export function proxyAuthFromEnv(e: {
+  KUMO_PROXY_USER?: string;
+  KUMO_PROXY_PASSWORD?: string;
+}): ProxyAuth | undefined {
+  return e.KUMO_PROXY_USER && e.KUMO_PROXY_PASSWORD
+    ? { user: e.KUMO_PROXY_USER, password: e.KUMO_PROXY_PASSWORD }
+    : undefined;
 }
 
 /** `{ip}:5000` → host/port for one pair. */
@@ -93,6 +141,8 @@ export interface ProbeDeps {
   redis: Redis;
   mta: MtaConfig | null;
   proxyAddress: string;
+  /** SOCKS5 login to check on every proxy (production); without it the greeting only. */
+  auth?: ProxyAuth;
   probe?: (host: string, port: number) => Promise<ProbeOutcome>;
   alert?: Alerter;
   now?: Date;
@@ -108,7 +158,9 @@ export interface PairProbeResult {
 /** One probe round over every pair that is not disabled. */
 export async function runPairProbe(deps: ProbeDeps): Promise<PairProbeResult[]> {
   const now = deps.now ?? new Date();
-  const probe = deps.probe ?? socks5Probe;
+  const probe =
+    deps.probe ??
+    ((host: string, port: number) => socks5Probe(host, port, PROBE.timeoutMs, deps.auth));
   const alert = deps.alert ?? notify;
   const pairs = await deps.db.sendingPair.findMany({
     where: { status: { not: "DISABLED" } },

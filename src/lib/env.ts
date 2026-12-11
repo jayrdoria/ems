@@ -146,6 +146,9 @@ const serverEnvSchema = z.object({
     emptyToUndefined,
     z.string().startsWith("/").default("/data/kumo-config"),
   ),
+  /** SOCKS5 login KumoMTA uses on every KumoProxy; the pair probe checks it too. */
+  KUMO_PROXY_USER: optionalString(),
+  KUMO_PROXY_PASSWORD: optionalString(),
   KUMO_PROXY_SOURCE_ADDRESS: z.preprocess(emptyToUndefined, z.string().min(1).default("{ip}")),
   KUMO_DKIM_PATH: z.preprocess(
     emptyToUndefined,

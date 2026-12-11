@@ -232,6 +232,48 @@ EOF
   fi
 }
 
+# Weekly reboot window: security updates install by themselves (unattended-upgrades), but some only
+# take effect after a reboot. Once a week at <when> the server reboots, only if an update asked for
+# it (/var/run/reboot-required); otherwise nothing happens. Docker restarts the containers.
+setup_auto_reboot() { # <systemd OnCalendar, e.g. "Sun *-*-* 02:00:00 UTC">
+  local when=$1 changed=0
+  write_file /usr/local/sbin/ems-reboot-if-needed 0755 root:root <<'EOF' && changed=1
+#!/bin/sh
+# EMS (setup scripts): reboot only when an installed update asked for it.
+[ -f /var/run/reboot-required ] || exit 0
+logger -t ems-reboot "rebooting for: $(tr '\n' ' ' </var/run/reboot-required.pkgs 2>/dev/null)"
+systemctl reboot
+EOF
+  write_file /etc/systemd/system/ems-reboot-if-needed.service 0644 root:root <<'EOF' && changed=1
+[Unit]
+Description=EMS: reboot if an installed update needs it
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/ems-reboot-if-needed
+EOF
+  write_file /etc/systemd/system/ems-reboot-if-needed.timer 0644 root:root <<EOF && changed=1
+[Unit]
+Description=EMS: weekly reboot window (reboots only when an update needs it)
+
+[Timer]
+OnCalendar=$when
+Persistent=false
+
+[Install]
+WantedBy=timers.target
+EOF
+  if [ "$changed" = 1 ]; then
+    run_system systemctl daemon-reload
+    run_system systemctl enable --now ems-reboot-if-needed.timer
+  elif [ "$TEST_MODE" != 1 ] && ! systemctl is-active --quiet ems-reboot-if-needed.timer; then
+    change_system "start the weekly reboot window"
+    run_system systemctl enable --now ems-reboot-if-needed.timer
+  else
+    ok "weekly reboot window: $when (only when an update needs it)"
+  fi
+}
+
 summary() {
   echo
   if [ "$DRY_RUN" = 1 ]; then

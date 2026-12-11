@@ -40,7 +40,7 @@ import {
   readFirstUnreported,
   watchdogAlerts,
 } from "@/server/health/watchdog";
-import { runPairProbe } from "@/server/pairs/probe";
+import { proxyAuthFromEnv, runPairProbe } from "@/server/pairs/probe";
 
 /** Cron patterns are UTC (the worker container runs in UTC). */
 const SCHEDULES: Record<MaintenanceJob, string> = {
@@ -219,6 +219,7 @@ async function main(): Promise<void> {
           redis: redis(),
           mta,
           proxyAddress: config.KUMO_PROXY_ADDRESS,
+          auth: proxyAuthFromEnv(config),
         }),
       { connection, concurrency: 1 },
     );
