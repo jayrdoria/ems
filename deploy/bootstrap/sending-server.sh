@@ -49,7 +49,8 @@ run_checks() {
   fwd=$(dig +short A "$HOSTNAME_FQDN" @1.1.1.1 2>/dev/null | head -1)
   if [ "$fwd" = "$IP" ]; then ok "A $HOSTNAME_FQDN → $fwd"; else warn "A record of $HOSTNAME_FQDN is '${fwd:-none}', must be $IP (pnpm dns:apply on the app server)"; problems=$((problems + 1)); fi
   local banner
-  banner=$(timeout 10 bash -c 'exec 3<>/dev/tcp/gmail-smtp-in.l.google.com/25 && head -c 120 <&3' 2>/dev/null | tr -d '\r' | head -1 || true)
+  # One line: the greeting (~75 chars) is followed by silence, so waiting for more bytes would time out.
+  banner=$(timeout 10 bash -c 'exec 3<>/dev/tcp/gmail-smtp-in.l.google.com/25 && head -n 1 <&3' 2>/dev/null | tr -d '\r' || true)
   if [[ "$banner" == 220* ]]; then ok "outbound port 25 open (gmail: ${banner:0:40}…)"; else warn "no SMTP greeting from Gmail on port 25: outbound port 25 may be blocked"; problems=$((problems + 1)); fi
   if timeout 5 bash -c 'exec 3<>/dev/tcp/127.0.0.1/5000' 2>/dev/null; then ok "KumoProxy listening on :5000"; else warn "KumoProxy is not listening on :5000 (docker compose -f $PROXY_DIR/compose.yml logs)"; problems=$((problems + 1)); fi
   if grep -q "Status: active" <<<"$(ufw status 2>/dev/null)"; then ok "firewall active"; else warn "firewall not active"; problems=$((problems + 1)); fi
