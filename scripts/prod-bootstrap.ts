@@ -2,8 +2,8 @@
  * Production base data: brands from a JSON file + the default warmup plan (35k from day 36).
  * Dry run by default; `--apply` writes. Never creates fake data. Safe to run again.
  *
- *   pnpm prod:bootstrap --brands deploy/brands.production.json
- *   pnpm prod:bootstrap --brands deploy/brands.production.json --apply
+ *   pnpm prod:bootstrap --brands private/brands.production.json
+ *   pnpm prod:bootstrap --brands private/brands.production.json --apply
  *   ... --update-plan   also replace the stages of an existing default plan that differs
  */
 import { readFile } from "node:fs/promises";
@@ -16,7 +16,7 @@ async function main(): Promise<void> {
   const { values } = parseArgs({
     args: cliArgs(),
     options: {
-      brands: { type: "string", default: "deploy/brands.production.json" },
+      brands: { type: "string", default: "private/brands.production.json" },
       apply: { type: "boolean", default: false },
       "update-plan": { type: "boolean", default: false },
     },

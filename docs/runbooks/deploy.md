@@ -22,8 +22,8 @@ In the repository on GitHub:
 2. In that environment, **Add environment secret**:
    - `DEPLOY_SSH_KEY`: the whole content of `$HOME\.ssh\ems_deploy` from [ssh-keys.md](ssh-keys.md)
      (`Get-Content $HOME\.ssh\ems_deploy -Raw | Set-Clipboard`), then delete that file from your PC.
-   - `DEPLOY_HOST`: `82.192.91.39`
-   - `DEPLOY_KNOWN_HOSTS`: output of `ssh-keyscan -t ed25519 82.192.91.39` (run in PowerShell)
+   - `DEPLOY_HOST`: `<app-ip>`
+   - `DEPLOY_KNOWN_HOSTS`: output of `ssh-keyscan -t ed25519 <app-ip>` (run in PowerShell)
 3. **Settings → Secrets and variables → Actions → Variables → New repository variable**
    `DEPLOY_ENABLED` = `true`. (Until this exists, pushes to `main` only run CI.)
 4. `EMS_IMAGE_PREFIX` in `/opt/ems/.env` = `ghcr.io/<owner>/ems` (lowercase owner).

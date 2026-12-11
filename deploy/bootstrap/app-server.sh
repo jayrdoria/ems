@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# EMS app server setup (82.192.91.39, Ubuntu 24.04). Safe to run again: it only changes what differs.
+# EMS app server setup (<app-ip>, Ubuntu 24.04). Safe to run again: it only changes what differs.
 #
 # Step 1 (as root, password login still on):
 #   bash app-server.sh --admin-user <name> --admin-key "<your ssh-ed25519 public key>" \
@@ -31,6 +31,7 @@ while [ $# -gt 0 ]; do
 done
 require_root
 check_os
+refuse_copied_env "$HERE/.."
 
 # --- secrets: random values for every empty secret in /opt/ems/.env (values never shown) -------
 if [ "$SECRETS" = 1 ]; then

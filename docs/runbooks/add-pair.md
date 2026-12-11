@@ -22,11 +22,11 @@ night only when yesterday was clean (see the warmup notes on that screen).
 
 ## A brand-new pair (another server or domain later)
 
-1. Add a row to `deploy/pairs.production.json` (next number, IP, domain), commit, merge to `main`
-   (the deploy ships the file).
+1. Add a row to `private/pairs.production.json` on your PC (next number, IP, domain; this folder
+   is local only, never committed), then upload it: `.\deploy\env-sync.ps1 private`.
 2. On the app server:
    ```sh
-   sudo ems pairs:register --file deploy/pairs.production.json --apply
+   sudo ems pairs:register --file private/pairs.production.json --apply
    sudo ems dkim:generate --apply
    sudo ems config
    sudo ems dns:apply --apply

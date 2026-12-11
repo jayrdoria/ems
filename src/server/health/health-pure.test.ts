@@ -93,15 +93,15 @@ describe("watchdog", () => {
 describe("blocklists", () => {
   it("reports listings, ignores not-listed and treats refusals as unknown", async () => {
     const lookup = async (name: string) => {
-      if (name === "30.91.192.82.zen.spamhaus.org") return ["127.0.0.3"];
-      if (name === "30.91.192.82.bl.spamcop.net")
+      if (name === "30.113.0.203.zen.spamhaus.org") return ["127.0.0.3"];
+      if (name === "30.113.0.203.bl.spamcop.net")
         throw Object.assign(new Error("nx"), { code: "ENOTFOUND" });
-      if (name === "30.91.192.82.b.barracudacentral.org")
+      if (name === "30.113.0.203.b.barracudacentral.org")
         throw Object.assign(new Error("t"), { code: "ETIMEOUT" });
       if (name === "one.test.dbl.spamhaus.org") return ["127.255.255.254"]; // public-resolver refusal
       return [];
     };
-    const r = await checkBlocklists({ ip: "82.192.91.30", domain: "one.test" }, lookup);
+    const r = await checkBlocklists({ ip: "203.0.113.30", domain: "one.test" }, lookup);
     expect(r.listings).toEqual(["zen.spamhaus.org (127.0.0.3)"]);
     expect(r.unknown).toEqual([
       "b.barracudacentral.org (ETIMEOUT)",
@@ -110,7 +110,7 @@ describe("blocklists", () => {
   });
 
   it("is clean when nothing answers", async () => {
-    const r = await checkBlocklists({ ip: "82.192.91.30", domain: "one.test" }, async () => {
+    const r = await checkBlocklists({ ip: "203.0.113.30", domain: "one.test" }, async () => {
       throw Object.assign(new Error("nx"), { code: "ENOTFOUND" });
     });
     expect(r).toMatchObject({ listings: [], unknown: [] });
@@ -147,8 +147,8 @@ describe("KumoProxy probe", () => {
   });
 
   it("fills the address template per pair", () => {
-    expect(proxyTarget("{ip}:5000", { ip: "82.192.91.30", number: 1 })).toEqual({
-      host: "82.192.91.30",
+    expect(proxyTarget("{ip}:5000", { ip: "203.0.113.30", number: 1 })).toEqual({
+      host: "203.0.113.30",
       port: 5000,
     });
     expect(proxyTarget("kumo-proxy-{number}:5000", { ip: "x", number: 2 })).toEqual({

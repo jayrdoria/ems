@@ -13,17 +13,17 @@ import {
 const pairs: KumoPairInput[] = [
   {
     number: 2,
-    ip: "82.192.91.31",
-    hostname: "mail2.spresso.fit",
-    domain: "spresso.fit",
+    ip: "203.0.113.31",
+    hostname: "mail2.pair2.example.test",
+    domain: "pair2.example.test",
     dkimSelector: "ems1",
     hasDkimKey: false,
   },
   {
     number: 1,
-    ip: "82.192.91.30",
-    hostname: "mail1.fortuner.world",
-    domain: "fortuner.world",
+    ip: "203.0.113.30",
+    hostname: "mail1.pair1.example.test",
+    domain: "pair1.example.test",
     dkimSelector: "ems1",
     hasDkimKey: true,
   },
@@ -42,34 +42,36 @@ describe("buildKumoConfig", () => {
     expect(parsed.pairs).toEqual([
       {
         tenant: "pair-1",
-        ehlo_domain: "mail1.fortuner.world",
-        proxy_server: "82.192.91.30:5000",
-        source_address: "82.192.91.30",
-        domain: "fortuner.world",
+        ehlo_domain: "mail1.pair1.example.test",
+        proxy_server: "203.0.113.30:5000",
+        source_address: "203.0.113.30",
+        domain: "pair1.example.test",
         dkim: true,
       },
       {
         tenant: "pair-2",
-        ehlo_domain: "mail2.spresso.fit",
-        proxy_server: "82.192.91.31:5000",
-        source_address: "82.192.91.31",
-        domain: "spresso.fit",
+        ehlo_domain: "mail2.pair2.example.test",
+        proxy_server: "203.0.113.31:5000",
+        source_address: "203.0.113.31",
+        domain: "pair2.example.test",
         dkim: false,
       },
     ]);
   });
 
   it("signs only domains with a key file and never contains a secret", () => {
-    expect(files["dkim_data.toml"]).toContain('[domain."fortuner.world"]');
-    expect(files["dkim_data.toml"]).toContain('filename = "/var/lib/kumo-dkim/fortuner.world.key"');
-    expect(files["dkim_data.toml"]).not.toContain("spresso.fit");
+    expect(files["dkim_data.toml"]).toContain('[domain."pair1.example.test"]');
+    expect(files["dkim_data.toml"]).toContain(
+      'filename = "/var/lib/kumo-dkim/pair1.example.test.key"',
+    );
+    expect(files["dkim_data.toml"]).not.toContain("pair2.example.test");
     for (const content of Object.values(files))
       expect(content).not.toMatch(/password|BEGIN .*PRIVATE KEY/i);
   });
 
   it("accepts bounces and complaint reports for every pair's bounce domain, never relaying them", () => {
-    expect(files["listener_domains.toml"]).toContain('["bounce.fortuner.world"]');
-    expect(files["listener_domains.toml"]).toContain('["bounce.spresso.fit"]');
+    expect(files["listener_domains.toml"]).toContain('["bounce.pair1.example.test"]');
+    expect(files["listener_domains.toml"]).toContain('["bounce.pair2.example.test"]');
     expect(
       files["listener_domains.toml"].match(/^log_(?:oob|arf) = "LogThenDrop"$/gm),
     ).toHaveLength(4);

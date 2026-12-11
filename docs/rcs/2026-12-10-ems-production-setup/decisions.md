@@ -13,13 +13,13 @@ Date: 2026-12-10 · Branch: `staging` · Commits: `1bd3526` (production setup), 
 
 ### 1. One central KumoMTA on the app server, KumoProxy on every server (D1, D4, ADR-0008)
 
-- **Decision:** the app server (82.192.91.39) runs the app, worker, PostgreSQL, Redis, Nginx and the only KumoMTA. Every server runs KumoProxy (`proxy-server` from the pinned image) with SOCKS5 username/password, firewalled to the app server, so each pair's mail leaves from its own IP.
+- **Decision:** the app server (`<app-ip>`) runs the app, worker, PostgreSQL, Redis, Nginx and the only KumoMTA. Every server runs KumoProxy (`proxy-server` from the pinned image) with SOCKS5 username/password, firewalled to the app server, so each pair's mail leaves from its own IP.
 - **Why:** one place to pause, one queue, DKIM keys never leave one host, and all ten servers can send.
 - **Accepted cost:** the app server is a single point of failure for sending (it already was for data).
 
 ### 2. Pair 10 (the app server's own IP) stays in reserve (D11)
 
-- **Decision:** pair 10 (.39, spresso.site) is registered and fully set up but kept DRAFT; it is activated only if another pair is down long-term.
+- **Decision:** pair 10 (.39, `<domain10>`) is registered and fully set up but kept DRAFT; it is activated only if another pair is down long-term.
 - **Why:** 9 pairs at the final warmup stage cover 300k/day, and complaints against the app server's IP could take the dashboard down with it.
 
 ### 3. Final warmup stage 35,000/day from day 36 (D7)
@@ -29,8 +29,8 @@ Date: 2026-12-10 · Branch: `staging` · Commits: `1bd3526` (production setup), 
 
 ### 4. Domain mapping keeps lookalike names apart (D2)
 
-- **Decision:** app domain `extremetop.site`. Stage A: fortuner.world, spresso.fit, santafe.fit, starex.world (.30–.33); stage B: wigo.live, juke.fit, spresso.life, starex.ink (.34–.37); stage C: santafe.ink (.38); reserve: spresso.site (.39). Hostnames `mail<N>.<domain>`.
-- **Why:** several domains share a name (spresso ×3, santafe ×2, starex ×2); warming them together looks like domain rotation to filters.
+- **Decision:** app domain `<app-domain>`. Stage A: `<domain1>`, `<domain2>`, `<domain3>`, `<domain4>` (.30–.33); stage B: `<domain5>`, `<domain6>`, `<domain7>`, `<domain8>` (.34–.37); stage C: `<domain9>` (.38); reserve: `<domain10>` (.39). Hostnames `mail<N>.<domain>`.
+- **Why:** several domains share a name (one name ×3, two names ×2); warming them together looks like domain rotation to filters.
 
 ### 5. Pairs, DNS and MTA config are generated, never hand-written
 
@@ -39,12 +39,12 @@ Date: 2026-12-10 · Branch: `staging` · Commits: `1bd3526` (production setup), 
 
 ### 6. Cloudflare DNS with an API token limited to the app server (D3)
 
-- **Decision:** the 11 domains stay at Namecheap; their DNS moves to Cloudflare. EMS writes only records it marks as its own, never deletes, reports conflicts instead of overwriting. The token has DNS Edit + Zone Read, no expiry, and works only from 82.192.91.39.
+- **Decision:** the 11 domains stay at Namecheap; their DNS moves to Cloudflare. EMS writes only records it marks as its own, never deletes, reports conflicts instead of overwriting. The token has DNS Edit + Zone Read, no expiry, and works only from `<app-ip>`.
 - **Why:** no manual typing of records; the IP filter makes a leaked token useless elsewhere.
 
 ### 7. Mail to the domains goes to the owner's mailbox via Cloudflare Email Routing (D9)
 
-- **Decision:** postmaster@, abuse@, replies and DMARC reports (`dmarc@extremetop.site`) are forwarded to the owner's mailbox; provider complaint loops report to `fbl@bounce.<domain>` so KumoMTA parses them into suppressions.
+- **Decision:** postmaster@, abuse@, replies and DMARC reports (`dmarc@<app-domain>`) are forwarded to the owner's mailbox; provider complaint loops report to `fbl@bounce.<domain>` so KumoMTA parses them into suppressions.
 - **Why:** no mail server to run, nothing lost; the owner has no Workspace admin access for a shared group yet.
 
 ### 8. KumoMTA fails closed in production
@@ -77,6 +77,7 @@ Date: 2026-12-10 · Branch: `staging` · Commits: `1bd3526` (production setup), 
 
 - **Decision:** `/opt/ems/.env` is the real file; the owner keeps a working copy in `deploy/.env` (ignored by git and Docker builds). `.\deploy\env-sync.ps1 push` uploads it; the server shows the changed setting names only, runs the deploy check, asks, backs up, installs it as `600 root` and restarts what uses it. A changed database password is refused once the database exists.
 - **Why:** secrets in GitHub would be readable by anyone who can change the workflow; the owner wanted settings changes to be easy.
+- **Follow-up (2026-12-11):** a settings change restarts only the app services (web, worker, KumoMTA, KumoProxy), never Postgres; Postgres and Redis receive only their own settings instead of the whole file. Setup files go to a server with `git archive` (committed files only), because a plain folder copy would carry `deploy/.env`; the setup scripts refuse to run if they find one.
 
 ### 14. Servers: keys and passwords both stay on (D10, changed during setup)
 
@@ -94,6 +95,11 @@ Date: 2026-12-10 · Branch: `staging` · Commits: `1bd3526` (production setup), 
 - **Decision (2026-12-11):** pushes to `staging` no longer start CI; the Deploy workflow (push to `main`) runs the full CI first and deploys only when it passes. CI can still be run by hand on any branch.
 - **Why:** the same checks ran twice per release; the owner releases `staging` to `main` with a fast-forward, so the commit that deploys is the one that was checked.
 - **Accepted cost:** a failing check shows up at release time instead of right after the push; nothing is deployed, and the fix goes to `staging` and is released again.
+
+### 17. Real domains, IPs and brand names stay out of the public repository
+
+- **Decision (2026-12-11):** the repository stays public, but no committed file names the real domains, server IPs, hostnames, brands or company. Docs use placeholders (`<app-ip>`, `<domainN>`, Brand A); code and tests use reserved example values. The real values live in a gitignored `private/` folder on the owner's PC and in `/opt/ems/private/` on the app server (`env-sync.ps1 private`). A pre-commit hook and a CI check (list in a GitHub secret) refuse them coming back.
+- **Accepted cost:** older commits still contain them (history not rewritten, owner's call); they become public anyway once DNS, reverse DNS and email headers are live.
 
 ## Out of scope
 

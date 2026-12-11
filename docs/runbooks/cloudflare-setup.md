@@ -13,14 +13,14 @@ Time: about 1 hour of clicking, then up to a few hours of waiting for nameserver
 
 ## 2. Add the 11 domains
 
-For each of `extremetop.site, fortuner.world, juke.fit, santafe.fit, santafe.ink, spresso.fit,
-spresso.life, spresso.site, starex.ink, starex.world, wigo.live`:
+For each of the 11 domains (`<app-domain>` and `<domain1>` … `<domain10>`; real names in
+`private/servers.md`):
 
 1. **Add a domain** → type the domain → **Free** plan → continue.
 2. Cloudflare imports existing records. **Delete any imported A/MX/TXT records you don't need**
    (parking pages, the registrar's default mail): EMS creates its own and never overwrites records
    it did not create.
-3. Cloudflare shows **two nameservers** (e.g. `ada.ns.cloudflare.com`). Keep that tab open.
+3. Cloudflare shows **two nameservers** (e.g. `<ns1>.ns.cloudflare.com`). Keep that tab open.
 
 ## 3. Switch nameservers at the registrar
 

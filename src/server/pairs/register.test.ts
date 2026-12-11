@@ -4,7 +4,7 @@ import { isPublicIpv4, pairFileSchema } from "./register";
 
 describe("isPublicIpv4", () => {
   it.each([
-    ["82.192.91.30", true],
+    ["1.1.1.1", true],
     ["8.8.8.8", true],
     ["10.0.0.1", false],
     ["172.16.5.4", false],
@@ -25,16 +25,16 @@ describe("isPublicIpv4", () => {
 describe("pairFileSchema", () => {
   it("lowercases domains and accepts an optional brand", () => {
     const parsed = pairFileSchema.parse({
-      pairs: [{ number: 1, ip: "82.192.91.30", domain: "Fortuner.World", brand: "Stakes" }],
+      pairs: [{ number: 1, ip: "203.0.113.30", domain: "Pair1.Example.Test", brand: "Brand-A" }],
     });
-    expect(parsed.pairs[0]).toMatchObject({ domain: "fortuner.world", brand: "stakes" });
+    expect(parsed.pairs[0]).toMatchObject({ domain: "pair1.example.test", brand: "brand-a" });
   });
 
   it.each([
-    [{ number: 0, ip: "82.192.91.30", domain: "a.com" }],
+    [{ number: 0, ip: "203.0.113.30", domain: "a.com" }],
     [{ number: 1, ip: "2001:db8::1", domain: "a.com" }],
-    [{ number: 1, ip: "82.192.91.30", domain: "not a domain" }],
-    [{ number: 1, ip: "82.192.91.30", domain: "a.com", extra: true }],
+    [{ number: 1, ip: "203.0.113.30", domain: "not a domain" }],
+    [{ number: 1, ip: "203.0.113.30", domain: "a.com", extra: true }],
   ])("rejects %j", (row) => {
     expect(pairFileSchema.safeParse({ pairs: [row] }).success).toBe(false);
   });

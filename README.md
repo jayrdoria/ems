@@ -88,9 +88,13 @@ tests/                 integration, e2e (Playwright), load results
 
 ## Production
 
-Topology ([ADR-0008](docs/adr/0008-central-kumomta-kumoproxy.md)): the app server (82.192.91.39)
+Topology ([ADR-0008](docs/adr/0008-central-kumomta-kumoproxy.md)): the app server (`<app-ip>`)
 runs EMS, PostgreSQL, Redis, Nginx and the only KumoMTA; every server runs KumoProxy, so each
 pair's mail leaves from its own IP. Login is Google Workspace SSO only.
+
+Real domains, IPs and brand names are never in this repository: docs use placeholders such as
+`<app-ip>` and `<domain1>`, and the real values stay in a local `private/` folder
+([private-data.md](docs/runbooks/private-data.md)).
 
 - **Setting up the servers (once):** [docs/runbooks/prod-claude-prompts.md](docs/runbooks/prod-claude-prompts.md):
   ready-to-paste Claude Code prompts, in order, built on [ssh-keys](docs/runbooks/ssh-keys.md),

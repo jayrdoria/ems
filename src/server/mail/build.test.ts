@@ -35,9 +35,9 @@ function context(
       ...overrides,
     },
     brand: {
-      slug: "stakes",
-      name: "Stakes",
-      fromName: "Stakes",
+      slug: "brand-a",
+      name: "Brand A",
+      fromName: "Brand A",
       fromLocalPart: "news",
       replyTo: "support@example.com",
       postalAddress: "1 Example Street, Example City",
@@ -56,7 +56,7 @@ async function build(
   const compiled = compileTemplate({
     html: sanitized,
     text: htmlToPlainText(sanitized),
-    brandName: "Stakes",
+    brandName: "Brand A",
     postalAddress: "1 Example Street, Example City",
   });
   const built = await buildMessage(compiled, ctx);
@@ -71,14 +71,14 @@ describe("buildMessage", () => {
   it("sets every required header (EMS-PLAN §11, RFC 8058)", async () => {
     const { mail, raw } = await build();
     const h = mail.headers;
-    expect(mail.from?.value[0]).toEqual({ address: "news@sender3.test", name: "Stakes" });
+    expect(mail.from?.value[0]).toEqual({ address: "news@sender3.test", name: "Brand A" });
     expect(mail.subject).toBe("Hi <Alice>, your offer");
     expect(mail.messageId).toBe("<01a255f8-5ccb-7781-910f-4e5799f5c5fe@mail3.sender3.test>");
     expect(mail.date?.toISOString()).toBe(now.toISOString());
     expect(mail.replyTo?.value[0]?.address).toBe("support@example.com");
     expect(String(h.get("x-ems-id"))).toBe("01a255f8-5ccb-7781-910f-4e5799f5c5fe");
     expect(String(h.get("x-tenant"))).toBe("pair-3");
-    expect(String(h.get("feedback-id"))).toBe("01a25603a385:stakes:pair-3:ems");
+    expect(String(h.get("feedback-id"))).toBe("01a25603a385:brand-a:pair-3:ems");
     // mailparser folds List-* headers into a structured "list" entry; check the raw header block.
     // Long headers are folded (RFC 5322 §2.2.3); unfold by removing CRLF before whitespace.
     const headerBlock = raw.slice(0, raw.indexOf("\r\n\r\n")).replace(/\r\n(?=[ \t])/g, "");

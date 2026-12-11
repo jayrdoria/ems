@@ -1,17 +1,17 @@
 {
   "brands": [
     {
-      "slug": "stakes",
-      "name": "Stakes",
-      "fromName": "Stakes",
+      "slug": "brand-a",
+      "name": "Brand A",
+      "fromName": "Brand A",
       "fromLocalPart": "news",
       "replyTo": null,
       "postalAddress": null
     },
     {
-      "slug": "x7",
-      "name": "X7 Casino",
-      "fromName": "X7 Casino",
+      "slug": "brand-b",
+      "name": "Brand B",
+      "fromName": "Brand B",
       "fromLocalPart": "news",
       "replyTo": null,
       "postalAddress": null

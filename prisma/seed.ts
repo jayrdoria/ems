@@ -32,8 +32,8 @@ const argsSchema = z.object({
 });
 
 const BRANDS = [
-  { slug: "stakes", name: "Stakes", fromName: "Stakes" },
-  { slug: "x7", name: "X7 Casino", fromName: "X7 Casino" },
+  { slug: "brand-a", name: "Brand A", fromName: "Brand A" },
+  { slug: "brand-b", name: "Brand B", fromName: "Brand B" },
 ] as const;
 
 const PAIR_COUNT = 10;
@@ -152,7 +152,7 @@ async function seedBase() {
   return { brands, lists, templates };
 }
 
-async function seedContacts(target: number, listIds: { stakes: string; x7: string }) {
+async function seedContacts(target: number, listIds: { brandA: string; brandB: string }) {
   const existing = await prisma.contact.count();
   if (existing >= target) {
     console.info(`contacts: ${existing} present, nothing to add`);
@@ -169,7 +169,7 @@ async function seedContacts(target: number, listIds: { stakes: string; x7: strin
              (ARRAY['Alex','Sam','Jo','Max','Kim','Lee','Ana','Ben'])[1 + n % 8],
              'Test',
              (ARRAY['MT','PH','DE','FI','NO','CA','NZ','BR'])[1 + n % 8],
-             ARRAY[CASE WHEN n % 2 = 0 THEN 'stakes' ELSE 'x7' END],
+             ARRAY[CASE WHEN n % 2 = 0 THEN 'brand-a' ELSE 'brand-b' END],
              'seed', 'seed-data', '2026-01-01T00:00:00Z', now(), now()
       FROM generate_series(${from}::int, ${to}::int) AS n
       ON CONFLICT (email) DO NOTHING`;
@@ -177,7 +177,7 @@ async function seedContacts(target: number, listIds: { stakes: string; x7: strin
   }
   await prisma.$executeRaw`
     INSERT INTO list_membership (list_id, contact_id, added_at)
-    SELECT CASE WHEN 'stakes' = ANY(c.brand_slugs) THEN ${listIds.stakes}::uuid ELSE ${listIds.x7}::uuid END,
+    SELECT CASE WHEN 'brand-a' = ANY(c.brand_slugs) THEN ${listIds.brandA}::uuid ELSE ${listIds.brandB}::uuid END,
            c.id, now()
     FROM contact c
     ON CONFLICT DO NOTHING`;
@@ -316,10 +316,10 @@ async function main() {
     if (!brand || !list || !template) throw new Error(`Seed brand ${slug} incomplete`);
     return { brand, list, template };
   };
-  const stakes = byBrand("stakes");
-  const x7 = byBrand("x7");
+  const brandA = byBrand("brand-a");
+  const brandB = byBrand("brand-b");
 
-  await seedContacts(options.contacts, { stakes: stakes.list.id, x7: x7.list.id });
+  await seedContacts(options.contacts, { brandA: brandA.list.id, brandB: brandB.list.id });
 
   const pairIds = (
     await prisma.sendingPair.findMany({
@@ -333,7 +333,7 @@ async function main() {
   // Spread campaigns over the past ~50 days (inside the event partitions created by migration).
   const spacingDays = Math.max(1, Math.floor(48 / Math.max(1, options.campaigns)));
   for (let i = 0; i < options.campaigns; i++) {
-    const target = i % 2 === 0 ? stakes : x7;
+    const target = i % 2 === 0 ? brandA : brandB;
     const startedAt = new Date(
       addUtcDays(today, -(options.campaigns - i) * spacingDays - 1).getTime() + 9 * 3_600_000,
     );

@@ -10,10 +10,10 @@ P4 (each sending server) → P5 (app server, go-live check)**.
 ## P0 — On your PC first
 
 1. Make both SSH keys: [ssh-keys.md](ssh-keys.md).
-2. Copy the setup files to the server (PowerShell, in the repo folder), e.g. for the app server:
-   `ssh root@82.192.91.39 "mkdir -p /root/ems-setup"` then
-   `scp -r deploy infra docs root@82.192.91.39:/root/ems-setup/`
-3. Log in (`ssh root@82.192.91.39`) and install Claude Code there:
+2. Copy the setup files to the server with `git archive` (committed files only, so `deploy\.env`
+   never leaves your PC; never `scp -r deploy …`): the three commands in
+   [prod-sending-server.md](prod-sending-server.md) step 1, with the server's IP.
+3. Log in (`ssh root@<app-ip>`) and install Claude Code there:
    `curl -fsSL https://claude.ai/install.sh | bash` (see the Claude Code docs if this changed), then
    run `claude` inside `/root/ems-setup`.
 
@@ -44,7 +44,7 @@ Rules for this whole session:
 Fill in `<…>` before pasting. Your public keys are the `.pub` lines from [ssh-keys.md](ssh-keys.md).
 
 ```text
-You are setting up the EMS app server (82.192.91.39, Ubuntu 24.04). The setup files are in
+You are setting up the EMS app server (<app-ip>, Ubuntu 24.04). The setup files are in
 /root/ems-setup (the repo's deploy/ and infra/ folders). Follow docs/runbooks/prod-app-server.md
 steps 2–4 exactly, using deploy/bootstrap/app-server.sh. Admin user: emsadmin.
 My public key: <paste your id_ed25519.pub line>
@@ -55,7 +55,7 @@ GitHub deploy public key: <paste your ems_deploy.pub line>
 Steps:
 1. Read deploy/bootstrap/app-server.sh and lib.sh, and tell me in 5 bullets what they will change.
 2. Run app-server.sh with --dry-run, show the summary, ask me, then run it for real.
-3. Tell me to run `passwd emsadmin` myself, and to test `ssh emsadmin@82.192.91.39` with my key in a
+3. Tell me to run `passwd emsadmin` myself, and to test `ssh emsadmin@<app-ip>` with my key in a
    new terminal. Wait until I confirm it works.
 4. Ask me, then run app-server.sh --lockdown --admin-user emsadmin.
 5. Run app-server.sh --generate-secrets.
@@ -75,7 +75,7 @@ passwordauthentication no; Docker and Compose v2 versions printed; every secret 
 ## P2 — After you filled in `/opt/ems/.env` (as emsadmin, `sudo` allowed)
 
 ```text
-You are on the EMS app server (82.192.91.39). I filled in /opt/ems/.env. Check it without showing
+You are on the EMS app server (<app-ip>). I filled in /opt/ems/.env. Check it without showing
 any value, then get it ready for the first deploy.
 
 <paste the guardrails block here>
@@ -96,18 +96,19 @@ Verification:
 
 ## P3 — App server: pairs, DKIM keys, DNS, certificates (as emsadmin)
 
-Needs: the first deploy done, Cloudflare set up ([cloudflare-setup.md](cloudflare-setup.md)) and
-`DNS_PROVIDER_API_TOKEN` filled in by you.
+Needs: the first deploy done, Cloudflare set up ([cloudflare-setup.md](cloudflare-setup.md)),
+`DNS_PROVIDER_API_TOKEN` filled in by you, and the private pairs/brands files uploaded from your PC
+(`.\deploy\env-sync.ps1 private`).
 
 ```text
-You are on the EMS app server (82.192.91.39), first release deployed. Follow
+You are on the EMS app server (<app-ip>), first release deployed. Follow
 docs/runbooks/prod-app-server.md step 6 (ems prod:bootstrap … ems certs).
 
 <paste the guardrails block here>
 
 Steps (dry run first wherever the command has one; show me the output; ask before every --apply):
-1. sudo ems prod:bootstrap --brands deploy/brands.production.json   → then --apply
-2. sudo ems pairs:register --file deploy/pairs.production.json      → then --apply (10 pairs, DRAFT)
+1. sudo ems prod:bootstrap --brands private/brands.production.json   → then --apply
+2. sudo ems pairs:register --file private/pairs.production.json      → then --apply (10 pairs, DRAFT)
 3. sudo ems dkim:generate                                            → then --apply
 4. sudo ems config
 5. sudo ems dns:records    (explain the table to me in plain words: what each record type is for)
@@ -121,19 +122,20 @@ Steps (dry run first wherever the command has one; show me the output; ask befor
 Verification:
 - sudo ems pairs:list                 (10 pairs, DRAFT, dkim yes)
 - sudo ems dns:verify                 (DNS records PASS; PTR lines FAIL until Leaseweb has them)
-- curl -sI https://app.extremetop.site/login | head -1      (HTTP/2 200)
-- curl -s -o /dev/null -w '%{http_code}\n' https://track.fortuner.world/login   (404: tracking hosts never serve the login page)
+- curl -sI https://app.<app-domain>/login | head -1      (HTTP/2 200)
+- curl -s -o /dev/null -w '%{http_code}\n' https://track.<domain1>/login   (404: tracking hosts never serve the login page)
 ```
 
 ## P4 — Each sending server (as root, then emsadmin)
 
 Run once per server (.30 – .38). Fill in the IP and hostname from the table in
-[prod-sending-server.md](prod-sending-server.md). Copy the files first:
-`ssh root@<IP> "mkdir -p /root/ems-setup"`, then `scp -r deploy infra docs root@<IP>:/root/ems-setup/`.
+[prod-sending-server.md](prod-sending-server.md). Copy the files first with the `git archive`
+commands in its step 1 (never `scp -r deploy …`: it would copy your `deploy\.env`).
 
 ```text
-You are setting up an EMS sending server: IP <82.192.91.30>, hostname <mail1.fortuner.world>.
-It only runs KumoProxy for the app server 82.192.91.39. Setup files: /root/ems-setup. Follow
+You are setting up an EMS sending server: IP <ip1>, hostname mail1.<domain1>
+(you fill in both from private/servers.md before pasting).
+It only runs KumoProxy for the app server <app-ip>. Setup files: /root/ems-setup. Follow
 docs/runbooks/prod-sending-server.md exactly, using deploy/bootstrap/sending-server.sh.
 Admin user: emsadmin. My public key: <paste your id_ed25519.pub line>
 

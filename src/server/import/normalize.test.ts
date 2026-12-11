@@ -8,7 +8,7 @@ import {
   suggestMapping,
 } from "./normalize";
 
-const brands = new Set(["stakes", "x7"]);
+const brands = new Set(["brand-a", "brand-b"]);
 const mapping = {
   email: "Email",
   first_name: "First",
@@ -35,7 +35,7 @@ describe("normalizeRow", () => {
         Email: " Bob@Example.com",
         First: " Bob\u0000 ",
         Country: "mt",
-        Brand: "X7",
+        Brand: "Brand-B",
         Consent: "2026-01-01",
       },
       mapping,
@@ -50,7 +50,7 @@ describe("normalizeRow", () => {
         firstName: "Bob",
         lastName: null,
         country: "MT",
-        brand: "x7",
+        brand: "brand-b",
         source: "import:file.csv",
         consentSource: null,
         consentAt: "2026-01-01T00:00:00.000Z",
@@ -62,11 +62,11 @@ describe("normalizeRow", () => {
     const r = normalizeRow(
       { Email: "a@example.com", Country: "Malta" },
       mapping,
-      { rejectRoleAccounts: false, defaultBrand: "stakes" },
+      { rejectRoleAccounts: false, defaultBrand: "brand-a" },
       brands,
       now,
     );
-    expect(r.ok && r.contact.brand).toBe("stakes");
+    expect(r.ok && r.contact.brand).toBe("brand-a");
     expect(r.ok && r.contact.country).toBeNull();
   });
 

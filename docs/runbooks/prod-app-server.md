@@ -1,4 +1,4 @@
-# App server setup (82.192.91.39) — once
+# App server setup (`<app-ip>`) — once
 
 The app server runs EMS (app, worker, PostgreSQL, Redis, Nginx) and the only KumoMTA. Do these in
 order. Each block is copy-paste; `<…>` is something you fill in. Claude Code on the server can run
@@ -8,17 +8,19 @@ Before you start: [ssh-keys.md](ssh-keys.md) (both keys made), and the server's 
 
 ## 1. Copy the setup files to the server (from your PC)
 
-In PowerShell, inside the repo folder:
+In PowerShell, inside the repo folder (`git archive` packs only committed files, so your
+`deploy\.env` never leaves your PC; never use `scp -r deploy …`):
 
 ```powershell
-ssh root@82.192.91.39 "mkdir -p /root/ems-setup"
-scp -r deploy infra docs root@82.192.91.39:/root/ems-setup/
+git archive -o "$env:TEMP\ems-setup.tar" HEAD deploy infra docs
+scp "$env:TEMP\ems-setup.tar" root@<app-ip>:/root/
+ssh root@<app-ip> "mkdir -p /root/ems-setup && tar -xf /root/ems-setup.tar -C /root/ems-setup && rm /root/ems-setup.tar"
 ```
 
 ## 2. Base setup (on the server, as root)
 
 ```sh
-ssh root@82.192.91.39
+ssh root@<app-ip>
 cd /root/ems-setup/deploy/bootstrap
 bash app-server.sh --dry-run --admin-user emsadmin \
   --admin-key "<your id_ed25519.pub line>" --deploy-key "<your ems_deploy.pub line>"
@@ -50,16 +52,16 @@ sudo nano /opt/ems/.env
 
 Fill in only these (everything else is already right or generated):
 
-| Key                                    | Value                                                                                                                                                            |
-| -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `EMS_IMAGE_PREFIX`                     | `ghcr.io/<github owner, lowercase>/ems`                                                                                                                          |
-| `AUTH_GOOGLE_ID`, `AUTH_GOOGLE_SECRET` | Google Cloud → APIs & Services → Credentials → OAuth client (Web), redirect URI `https://app.extremetop.site/api/auth/callback/google` (same steps as Mailcraft) |
-| `GOOGLE_ALLOWED_DOMAINS`               | the company's Google Workspace domain                                                                                                                            |
-| `ADMIN_EMAILS`                         | your work email (first admin)                                                                                                                                    |
-| `ALERT_SMTP_URL`                       | EMS's own login at the leave system's mail provider: `smtps://<user>:<app password>@<smtp host>:465`                                                             |
-| `ALERT_EMAIL_FROM`, `ALERT_EMAIL_TO`   | sender address on that account; your mailbox                                                                                                                     |
-| `ALERT_EMAIL_FROM_NAME`                | optional sender name shown in the inbox, in double quotes: `"EMS Alerts"`                                                                                        |
-| `DNS_PROVIDER_API_TOKEN`               | from [cloudflare-setup.md](cloudflare-setup.md) step 4 (can be added later)                                                                                      |
+| Key                                    | Value                                                                                                                                                         |
+| -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `EMS_IMAGE_PREFIX`                     | `ghcr.io/<github owner, lowercase>/ems`                                                                                                                       |
+| `AUTH_GOOGLE_ID`, `AUTH_GOOGLE_SECRET` | Google Cloud → APIs & Services → Credentials → OAuth client (Web), redirect URI `https://app.<app-domain>/api/auth/callback/google` (same steps as Mailcraft) |
+| `GOOGLE_ALLOWED_DOMAINS`               | the company's Google Workspace domain                                                                                                                         |
+| `ADMIN_EMAILS`                         | your work email (first admin)                                                                                                                                 |
+| `ALERT_SMTP_URL`                       | EMS's own login at the leave system's mail provider: `smtps://<user>:<app password>@<smtp host>:465`                                                          |
+| `ALERT_EMAIL_FROM`, `ALERT_EMAIL_TO`   | sender address on that account; your mailbox                                                                                                                  |
+| `ALERT_EMAIL_FROM_NAME`                | optional sender name shown in the inbox, in double quotes: `"EMS Alerts"`                                                                                     |
+| `DNS_PROVIDER_API_TOKEN`               | from [cloudflare-setup.md](cloudflare-setup.md) step 4 (can be added later)                                                                                   |
 
 ## 5. GitHub + first deploy
 
@@ -74,11 +76,15 @@ sudo ems status          # all containers Up, {"status":"ok"}
 
 ## 6. Pairs, DKIM keys, DNS, certificates
 
+The real pairs and brands files live only in `private/` on your PC (gitignored). Upload them first,
+from PowerShell in the repo folder: `.\deploy\env-sync.ps1 private` (they land in
+`/opt/ems/private/`, which `ems` commands see as `private/`).
+
 ```sh
-sudo ems prod:bootstrap --brands deploy/brands.production.json            # dry run
-sudo ems prod:bootstrap --brands deploy/brands.production.json --apply
-sudo ems pairs:register --file deploy/pairs.production.json               # dry run
-sudo ems pairs:register --file deploy/pairs.production.json --apply      # 10 pairs, all DRAFT
+sudo ems prod:bootstrap --brands private/brands.production.json            # dry run
+sudo ems prod:bootstrap --brands private/brands.production.json --apply
+sudo ems pairs:register --file private/pairs.production.json               # dry run
+sudo ems pairs:register --file private/pairs.production.json --apply      # 10 pairs, all DRAFT
 sudo ems dkim:generate --apply                                            # one key per domain
 sudo ems config                                                           # KumoMTA + Nginx from the pairs
 sudo ems dns:records                                                      # what will be created (read it once)
@@ -87,7 +93,7 @@ sudo CERTBOT_EMAIL=<your email> ems certs                                 # http
 ```
 
 `ems certs` needs the A records to resolve, so run it a few minutes after `dns:apply`. Then open
-<https://app.extremetop.site> and sign in with Google.
+`https://app.<app-domain>` and sign in with Google.
 
 The PTR (reverse DNS) of each IP is set in the **Leaseweb customer portal** (IP → Reverse DNS):
 `ems dns:records` prints the exact list at the end. Then `sudo ems dns:verify --mark-active`.

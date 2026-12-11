@@ -5,9 +5,9 @@
 
 ## Context
 
-- EMS-PLAN D-4 planned a KumoMTA node on each of 10 sending servers plus an app host on 82.192.91.40.
+- EMS-PLAN D-4 planned a KumoMTA node on each of 10 sending servers plus an app host on `<ip11>`.
   Server .40 is not available, and no separate VPS will be bought: the app has to run on one of
-  82.192.91.30–.39 (4 vCPU, ~5.9 GB RAM, 99 GB disk each).
+  `<ip1>`–`<ip10>` (4 vCPU, ~5.9 GB RAM, 99 GB disk each).
 - Pausing a pair, the kill switch and campaign cancel all call KumoMTA's admin API (ADR-0001).
   With 10 KumoMTA nodes, every control action and every DKIM key would have to be spread over 10
   hosts, and the EMS would need per-pair MTA routing.
@@ -21,7 +21,7 @@
 ## Decision
 
 - **App server = .39.** It runs the app, worker, PostgreSQL, Redis, Nginx/TLS and the **only**
-  KumoMTA. Its app domain (`extremetop.site`) never sends mail.
+  KumoMTA. Its app domain (`<app-domain>`) never sends mail.
 - **Every server (.30–.39) runs KumoProxy**, firewalled to accept the app server only, with SOCKS5
   username/password auth on top. Each pair's egress source in KumoMTA points at its server's proxy
   and binds that server's IP as the source address; EHLO is `mail<N>.<domain>`, matching the PTR.
@@ -32,9 +32,9 @@
   central KumoMTA on port 25 (ADR-0003 unchanged, only the host moves).
 - **Fail closed:** in production the KumoMTA policy refuses to start if any pair's source has no
   proxy, so no mail can leave from the app server's IP by accident.
-- Pair-to-IP/domain mapping (stages never mix lookalike names): stage A 1 .30 fortuner.world,
-  2 .31 spresso.fit, 3 .32 santafe.fit, 4 .33 starex.world; stage B 5 .34 wigo.live, 6 .35 juke.fit,
-  7 .36 spresso.life, 8 .37 starex.ink; stage C 9 .38 santafe.ink, 10 .39 spresso.site (reserve).
+- Pair-to-IP/domain mapping (stages never mix lookalike names): stage A 1 .30 `<domain1>`,
+  2 .31 `<domain2>`, 3 .32 `<domain3>`, 4 .33 `<domain4>`; stage B 5 .34 `<domain5>`, 6 .35 `<domain6>`,
+  7 .36 `<domain7>`, 8 .37 `<domain8>`; stage C 9 .38 `<domain9>`, 10 .39 `<domain10>` (reserve).
 
 ## Consequences
 

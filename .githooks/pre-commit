@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# Refuses a commit while any tracked file contains a real domain, server IP or brand name.
+# The list is local only (private/patterns.txt, gitignored; see docs/runbooks/private-data.md).
+# Enable once per clone: git config core.hooksPath .githooks
+set -euo pipefail
+
+patterns=private/patterns.txt
+[ -f "$patterns" ] || exit 0
+list=$(mktemp)
+trap 'rm -f "$list"' EXIT
+grep -v -e '^[[:space:]]*#' -e '^[[:space:]]*$' "$patterns" >"$list" || true
+[ -s "$list" ] || exit 0
+
+# Index contents (what is about to be committed); file names only, values are never printed.
+# git grep: 0 = found, 1 = nothing found, anything else = error (refuse: fail closed).
+status=0
+hits=$(git grep --cached -l -i -w -F -f "$list" -- . ':!private') || status=$?
+if [ "$status" -eq 1 ]; then exit 0; fi
+if [ "$status" -ne 0 ]; then
+  echo "Commit refused: the private-data check could not run (git grep exit $status)." >&2
+  exit 1
+fi
+echo "Commit refused: these files contain real domains, IPs or brand names (private/patterns.txt):" >&2
+while IFS= read -r f; do printf '  %s\n' "$f" >&2; done <<<"$hits"
+echo "Use placeholders (<ipN>, <domainN>, <app-domain>, Brand A); real values go in private/." >&2
+exit 1

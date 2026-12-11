@@ -15,3 +15,5 @@ playwright-report
 **/.env.production
 deploy/.env*
 !deploy/.env.production.example
+# Real domains, server IPs and brand details: never part of an image
+private

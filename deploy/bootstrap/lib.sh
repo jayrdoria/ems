@@ -59,6 +59,16 @@ write_file() {
 
 require_root() { [ "$(id -u)" = 0 ] || fail "run as root (sudo)"; }
 
+# The setup folder must never carry the owner's production settings (deploy/.env holds every secret).
+refuse_copied_env() { # <setup folder's deploy dir>
+  local f
+  for f in "$1"/.env "$1"/.env.*; do
+    [ -e "$f" ] || continue
+    case "$f" in *.example) continue ;; esac
+    fail "$f was copied here and holds secrets: delete it (rm -f '$f') and copy the setup files with 'git archive' (docs/runbooks/prod-sending-server.md step 1)"
+  done
+}
+
 check_os() {
   if [ "$TEST_MODE" = 1 ]; then return; fi
   # shellcheck disable=SC1091

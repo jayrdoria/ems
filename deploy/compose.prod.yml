@@ -1,4 +1,4 @@
-# EMS production stack on the app server (82.192.91.39, ADR-0008). Started by deploy/bin/ems-deploy;
+# EMS production stack on the app server (<app-ip>, ADR-0008). Started by deploy/bin/ems-deploy;
 # never edit secrets in here: everything secret is in /opt/ems/.env (env_file).
 #
 #   EMS_TAG=<git sha> docker compose -f compose.prod.yml --env-file /opt/ems/.env up -d
@@ -51,6 +51,8 @@ services:
       - kumo_config:/data/kumo-config
       - ${EMS_NGINX_CONF_DIR:-/opt/ems/nginx}:/data/nginx-conf
       - ${EMS_CERTS_DIR:-/etc/letsencrypt}:/etc/letsencrypt:ro
+      # Real pairs + brands files (never in the repo or image): uploaded with env-sync.ps1 private
+      - ${EMS_PRIVATE_DIR:-/opt/ems/private}:/app/private:ro
     depends_on:
       postgres: { condition: service_healthy }
       redis: { condition: service_healthy }
@@ -88,9 +90,14 @@ services:
     restart: unless-stopped
     logging: *logging
 
+  # Postgres and Redis get only their own settings (not the whole .env): fewer secrets in them, and
+  # changing an unrelated setting (ems env-apply) does not restart the database.
   postgres:
     image: postgres:16-alpine
-    env_file: ${EMS_ENV_FILE:-/opt/ems/.env}
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?set POSTGRES_USER in .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ${POSTGRES_DB:?set POSTGRES_DB in .env}
     command:
       - postgres
       - -c
@@ -123,7 +130,8 @@ services:
 
   redis:
     image: redis:7-alpine
-    env_file: ${EMS_ENV_FILE:-/opt/ems/.env}
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?set REDIS_PASSWORD in .env}
     # noeviction is required by BullMQ; AOF so queued jobs survive a restart
     command:
       [

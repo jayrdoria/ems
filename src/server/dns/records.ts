@@ -42,7 +42,7 @@ export interface DnsPairInput {
 }
 
 export interface DnsConfig {
-  /** The domain that serves the dashboard and receives bounces/reports (D2: extremetop.site). */
+  /** The domain that serves the dashboard and receives bounces/reports (D2: the app domain). */
   appDomain: string;
   /** Public IPv4 of the app server (.39). */
   appServerIp: string;

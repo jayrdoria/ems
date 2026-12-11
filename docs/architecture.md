@@ -5,7 +5,7 @@ KumoMTA facts below were checked against `kumod 2026.09.29-b90d8bc1` (image + sh
 
 ## 1. Topology
 
-Production (ADR-0008): the app server (82.192.91.39) runs everything stateful plus the only KumoMTA;
+Production (ADR-0008): the app server (`<app-ip>`) runs everything stateful plus the only KumoMTA;
 every server runs KumoProxy, which only opens the outbound SMTP connection from its own IP.
 
 ```

@@ -111,7 +111,7 @@ export async function runGoLiveChecks(deps: GoLiveDeps): Promise<CheckLine[]> {
       `brand ${b.slug}`,
       missing.length ? "fail" : "pass",
       missing.length
-        ? `missing ${missing.join(" and ")} (OQ-8): edit deploy/brands.production.json, prod:bootstrap --apply`
+        ? `missing ${missing.join(" and ")} (OQ-8): edit private/brands.production.json, prod:bootstrap --apply`
         : `From "${b.fromName}", Reply-To + postal address set`,
     );
   }

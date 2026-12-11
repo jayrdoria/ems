@@ -74,7 +74,7 @@ model AppSetting {
 
 model Brand {
   id            String   @id @default(uuid(7)) @db.Uuid
-  slug          String   @unique // "stakes", "x7"
+  slug          String   @unique // "brand-a", "brand-b"
   name          String
   fromName      String   @map("from_name") // OQ-8
   fromLocalPart String   @default("news") @map("from_local_part") // <local>@<pair domain>

@@ -46,12 +46,12 @@ user name you choose in the setup prompts:
 
 ```
 Host ems-app
-  HostName 82.192.91.39
+  HostName <app-ip>
   User emsadmin
   IdentityFile ~/.ssh/id_ed25519
 
 Host ems-30
-  HostName 82.192.91.30
+  HostName <ip1>
   User emsadmin
   IdentityFile ~/.ssh/id_ed25519
 # … repeat for ems-31 … ems-38 with their IPs

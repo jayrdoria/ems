@@ -42,7 +42,7 @@ async function makeJob(csv: string) {
       fileSize: BigInt(Buffer.byteLength(csv)),
       storagePath: path,
       mapping: MAPPING,
-      options: { rejectRoleAccounts: true, defaultBrand: "stakes", defaultSource: "import:t.csv" },
+      options: { rejectRoleAccounts: true, defaultBrand: "brand-a", defaultSource: "import:t.csv" },
       status: "PENDING",
     },
   });
@@ -51,9 +51,9 @@ async function makeJob(csv: string) {
 
 beforeAll(async () => {
   await prisma.brand.upsert({
-    where: { slug: "stakes" },
+    where: { slug: "brand-a" },
     update: {},
-    create: { slug: "stakes", name: "Stakes", fromName: "Stakes" },
+    create: { slug: "brand-a", name: "Brand A", fromName: "Brand A" },
   });
   listId = (await prisma.contactList.create({ data: { name: `Import ${tag}` } })).id;
   await prisma.suppression.create({
@@ -71,7 +71,7 @@ afterAll(async () => {
 const CSV = [
   "email,first_name,brand,consent_date",
   `A-${tag}@Example.com,Alice,,2026-01-01`,
-  `b-${tag}@example.com,Bob,stakes,`,
+  `b-${tag}@example.com,Bob,brand-a,`,
   `a-${tag}@example.com,Alice again,,`, // in-file duplicate (different case)
   `not-an-email,X,,`,
   `blocked-${tag}@example.com,Blocked,,`, // suppressed
@@ -110,7 +110,7 @@ describe("processImport", () => {
     });
     expect(alice).toMatchObject({
       firstName: "Alice",
-      brandSlugs: ["stakes"],
+      brandSlugs: ["brand-a"],
       source: "import:t.csv",
     });
     expect(alice.consentAt?.toISOString()).toBe("2026-01-01T00:00:00.000Z");

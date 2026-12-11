@@ -44,3 +44,6 @@ next-env.d.ts
 
 # Claude Code ticket plans (local only, never pushed)
 .claude/tickets/
+
+# Real domains, server IPs and brand details (local only, never pushed): see docs/runbooks/private-data.md
+private/

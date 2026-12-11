@@ -12,6 +12,7 @@
 #   ems env-diff <file>            which settings differ between <file> and /opt/ems/.env (names only)
 #   ems env-apply <file>           install <file> as /opt/ems/.env: check, backup, restart what uses it
 #   ems env-export                 copy /opt/ems/.env to ~/.ems-env.export for download (deploy/env-sync.ps1)
+#   ems private-apply <folder>     install the real pairs/brands JSON files into /opt/ems/private
 #   ems <pnpm script> [args]       e.g. ems pairs:list, ems dns:verify, ems dkim:generate --apply
 #
 # Runs as root (sudo). Uses the release that is live now (/opt/ems/current).
@@ -146,8 +147,9 @@ case "${1:-help}" in
       services="web worker kumomta kumo-proxy"
       grep -qx 'REDIS_PASSWORD' <<<"$changes" && services="redis $services"
       echo "Restarting: $services"
+      # --no-deps: only these services restart, not Postgres/Redis (Redis is listed above when needed)
       # shellcheck disable=SC2086 # service names are fixed above
-      compose up -d --force-recreate $services
+      compose up -d --no-deps --force-recreate $services
       compose run --rm -T ops pnpm -s mta:config --apply >/dev/null 2>&1 || true
       echo "Done. Check: sudo ems status"
     else
@@ -158,6 +160,22 @@ case "${1:-help}" in
     out="$SUDO_HOME/.ems-env.export"
     install -m 600 -o "${SUDO_USER:-root}" "$ENV_FILE" "$out"
     echo "Copied to $out (download it, then it is removed by env-sync.ps1)."
+    ;;
+  private-apply)
+    # Real pairs/brands files live outside the releases; the ops container sees them at /app/private.
+    src=${2:?usage: ems private-apply <folder>}
+    [ -d "$src" ] || { echo "$src not found" >&2; exit 1; }
+    install -d -m 700 -o root -g root "$EMS_ROOT/private"
+    n=0
+    for f in "$src"/*.json; do
+      [ -e "$f" ] || continue
+      install -m 600 -o root -g root "$f" "$EMS_ROOT/private/$(basename "$f")"
+      rm -f "$f" # the uploaded copy is not left lying around (only the files installed, nothing else)
+      echo "installed private/$(basename "$f")"
+      n=$((n + 1))
+    done
+    rmdir "$src" 2>/dev/null || true # only if it is now empty
+    [ "$n" -gt 0 ] || { echo "no .json files found in $src" >&2; exit 1; }
     ;;
   help | -h | --help)
     sed -n '2,18p' "$0"

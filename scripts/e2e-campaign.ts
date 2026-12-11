@@ -3,7 +3,7 @@
  * sign in → create campaign on a list → schedule → dispatcher + injectors (worker) → KumoMTA
  * → mock receiver. Passes when the campaign completes and every recipient was accepted.
  *
- *   printf '%s' "$PW" | docker compose exec -T app pnpm e2e:campaign --email admin@ems.test --list "Seed — Stakes"
+ *   printf '%s' "$PW" | docker compose exec -T app pnpm e2e:campaign --email admin@ems.test --list "Seed — Brand A"
  */
 import { cliArgs } from "@/lib/cli-args";
 import { parseArgs } from "node:util";

@@ -1,8 +1,8 @@
 /**
  * Sending pairs from the command line.
  *
- *   pnpm pairs:register --file deploy/pairs.production.json            dry run
- *   pnpm pairs:register --file deploy/pairs.production.json --apply    create (all or nothing)
+ *   pnpm pairs:register --file private/pairs.production.json            dry run
+ *   pnpm pairs:register --file private/pairs.production.json --apply    create (all or nothing)
  *   pnpm pairs:list
  *
  * Registration only creates DRAFT pairs (domain PENDING_DNS) with the default warmup plan.
@@ -18,7 +18,7 @@ async function register(args: string[]): Promise<void> {
   const { values } = parseArgs({
     args,
     options: {
-      file: { type: "string", default: "deploy/pairs.production.json" },
+      file: { type: "string", default: "private/pairs.production.json" },
       apply: { type: "boolean", default: false },
       "allow-reserved-ips": { type: "boolean", default: false },
     },

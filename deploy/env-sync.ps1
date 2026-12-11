@@ -6,13 +6,14 @@
                                  # the server checks it, keeps a backup, installs it and restarts
     .\deploy\env-sync.ps1 pull   # download the server's /opt/ems/.env into deploy\.env (old copy kept)
     .\deploy\env-sync.ps1 diff   # only show which settings differ (names, never values)
+    .\deploy\env-sync.ps1 private  # upload private\*.json (real pairs + brands) to /opt/ems/private
 
   If Windows blocks the script, run it as:
     powershell -ExecutionPolicy Bypass -File .\deploy\env-sync.ps1 push
   You type your SSH key passphrase (if asked) and the emsadmin password (for sudo).
 #>
 param(
-  [Parameter(Mandatory = $true)][ValidateSet("push", "pull", "diff")][string]$Action,
+  [Parameter(Mandatory = $true)][ValidateSet("push", "pull", "diff", "private")][string]$Action,
   [string]$Server = "ems-app"
 )
 $ErrorActionPreference = "Stop"
@@ -67,6 +68,17 @@ switch ($Action) {
     try {
       Invoke-Checked "Compare" { ssh -t $Server 'sudo /opt/ems/bin/ems env-diff ~/.ems-env.compare' }
     } finally { ssh $Server 'rm -f ~/.ems-env.compare' | Out-Null }
+  }
+  "private" {
+    $files = Get-ChildItem (Join-Path $RepoRoot "private") -Filter *.json -ErrorAction SilentlyContinue
+    if (-not $files) { throw "No private\*.json files found (pairs.production.json, brands.production.json)." }
+    foreach ($f in $files) { Convert-ToLf $f.FullName }
+    Write-Host "Uploading $($files.Name -join ', ') to $Server..."
+    Invoke-Checked "Prepare" { ssh $Server 'rm -rf ~/.ems-private && mkdir -m 700 ~/.ems-private' }
+    try {
+      Invoke-Checked "Upload" { scp -q $files.FullName "${Server}:.ems-private/" }
+      Invoke-Checked "Install on the server" { ssh -t $Server 'sudo /opt/ems/bin/ems private-apply ~/.ems-private' }
+    } finally { ssh $Server 'rm -rf ~/.ems-private' | Out-Null }
   }
   "pull" {
     Invoke-Checked "Export on the server" { ssh -t $Server 'sudo /opt/ems/bin/ems env-export' }

@@ -14,7 +14,7 @@ You only need to act if it does not come back, or if you get "keeps dropping out
 ssh ems-30                          # the server of that pair (see prod-sending-server.md)
 sudo docker compose -f /opt/kumo-proxy/compose.yml ps
 sudo docker compose -f /opt/kumo-proxy/compose.yml logs --tail 50
-sudo ufw status                     # must allow 5000/tcp from 82.192.91.39
+sudo ufw status                     # must allow 5000/tcp from <app-ip>
 ```
 
 | You see                                   | Do                                                                                                   |
@@ -29,7 +29,7 @@ Test the connection from the app server (prints `ok` or the error):
 
 ```sh
 ssh ems-app
-sudo ems compose exec -T worker node -e "require('net').connect(5000,'82.192.91.30').on('connect',()=>{console.log('ok');process.exit(0)}).on('error',(e)=>{console.log(e.code);process.exit(1)})"
+sudo ems compose exec -T worker node -e "require('net').connect(5000,'<ip1>').on('connect',()=>{console.log('ok');process.exit(0)}).on('error',(e)=>{console.log(e.code);process.exit(1)})"
 ```
 
 ## Resume by hand

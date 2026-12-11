@@ -4,7 +4,7 @@ Last updated: 2026-11-16
 Owner / sole developer: Jay-R
 Status: Research done, infrastructure partly known, domains not yet bought, build can start locally.
 
-**Update 2026-12-10 (production topology, ADR-0008):** server .40 is not used and no extra VPS is bought. The app runs on **82.192.91.39** together with the only KumoMTA; every server .30–.39 runs KumoProxy, so mail leaves from each pair's own IP. Pair 10 (.39) is kept in reserve; 9 pairs × 35,000/day (final warmup stage) cover 300k. App domain: `extremetop.site`. DNS: Cloudflare. Plan: `.claude/tickets/2026-12-10-ems-production-setup.md` (local only).
+**Update 2026-12-10 (production topology, ADR-0008):** server .40 is not used and no extra VPS is bought. The app runs on **`<app-ip>`** together with the only KumoMTA; every server .30–.39 runs KumoProxy, so mail leaves from each pair's own IP. Pair 10 (.39) is kept in reserve; 9 pairs × 35,000/day (final warmup stage) cover 300k. App domain: `<app-domain>`. DNS: Cloudflare. Plan: `.claude/tickets/2026-12-10-ems-production-setup.md` (local only).
 
 **Update 2026-11-16 (later):** 1 server and 1 domain are reserved as the **deployment area** (app host: web app, API, PostgreSQL, Redis, Nginx). That leaves **10 servers and 10 domains for sending**, so the per-pair target at full volume is 30,000/day (300,000 / 10). The app server never sends marketing email.
 
@@ -29,7 +29,7 @@ Ground rules:
 ## 1. Project summary
 
 - **What:** An internal Email Marketing System (EMS) that sends marketing emails in bulk, with a dashboard showing opens, clicks, bounces and unsubscribes.
-- **Who it's for:** Two casino brands at Netovation (iGaming company, Malta HQ): **Stakes.com** and **X7 Casino**.
+- **Who it's for:** Two casino brands at the company (iGaming company, Malta HQ): **Brand A** and **Brand B**.
 - **Purpose of the emails:** Marketing outreach to potential players. Send only. There is no need to handle replies.
 - **Target volume:** 300,000 emails per day (stated by management). Jay-R's view: treat it as a maximum target and design so it can exceed it later. 300k/day will not be possible on day one (see warmup, section 3.4).
 - **Users:** Internal tool, used by Jay-R and colleagues. Management will receive admin access when it's ready.
@@ -54,21 +54,21 @@ Also needed internally: sent, delivered, deferred, spam complaints, per-domain a
 
 Provider: **Leaseweb Netherlands B.V.** (Amsterdam, AS60781). The manager described it as a "bulletproof provider", but the RIPE record shows the /24 assigned directly to Leaseweb, a mainstream host with an abuse desk (abuse@nl.leaseweb.com). Expect their abuse policy to apply, so confirm in writing that email marketing is allowed (open question OQ-3).
 
-Network: `82.192.91.0/24` (inetnum netname LEASEWEB, status ASSIGNED PA), route `82.192.64.0/19`.
+Network: `<server-network>` (inetnum netname LEASEWEB, status ASSIGNED PA), route `<route>`.
 
 | # | IP | PTR (reverse DNS) | Blocklist check (2026-11-16) |
 |---|----|-------------------|------------------------------|
-| 1 | 82.192.91.30 | NONE SET | clean |
-| 2 | 82.192.91.31 | NONE SET | clean |
-| 3 | 82.192.91.32 | NONE SET | clean |
-| 4 | 82.192.91.33 | NONE SET | clean |
-| 5 | 82.192.91.34 | NONE SET | clean |
-| 6 | 82.192.91.35 | NONE SET | clean |
-| 7 | 82.192.91.36 | NONE SET | clean |
-| 8 | 82.192.91.37 | NONE SET | clean |
-| 9 | 82.192.91.38 | NONE SET | clean |
-| 10 | 82.192.91.39 | NONE SET | clean |
-| 11 | 82.192.91.40 | NONE SET | clean |
+| 1 | `<ip1>` | NONE SET | clean |
+| 2 | `<ip2>` | NONE SET | clean |
+| 3 | `<ip3>` | NONE SET | clean |
+| 4 | `<ip4>` | NONE SET | clean |
+| 5 | `<ip5>` | NONE SET | clean |
+| 6 | `<ip6>` | NONE SET | clean |
+| 7 | `<ip7>` | NONE SET | clean |
+| 8 | `<ip8>` | NONE SET | clean |
+| 9 | `<ip9>` | NONE SET | clean |
+| 10 | `<app-ip>` | NONE SET | clean |
+| 11 | `<ip11>` | NONE SET | clean |
 
 Blocklists checked: zen.spamhaus.org, b.barracudacentral.org, bl.spamcop.net, psbl.surriel.com, dnsbl-1.uceprotect.net. All clean. "Clean" on a new IP with no history is expected and is not a guarantee of inbox delivery.
 
@@ -80,36 +80,36 @@ Important observations:
 - **Server specs (checked on .32 and .40, identical; .30, .31 and the rest show the same Ubuntu image and disk, so the servers appear to come from one template):** virtual servers (hostnames `VM-<uuid>`), Ubuntu 24.04.5 LTS (kernel 6.8), 4 CPU cores, about 5.9 GB RAM, 99 GB disk (93 GB free), disk reports as rotational (`ROTA 1`, which is unreliable on VMs, so benchmark real disk speed), Docker not installed, IPv4 plus an IPv6 address on each (send over IPv4 only; disable IPv6 outbound in the MTA until IPv6 is properly set up and warmed).
 - **Access:** SSH as `root` with a password on port 22 (credentials held by Jay-R, never stored in the repo). Hardening is required (see phase 6): create a non-root admin user, switch to SSH keys, disable root password login, firewall, fail2ban.
 - **Concerns for the app server (.40):** 4 cores and about 5.9 GB RAM are enough to start, but tight for the app plus PostgreSQL plus Redis at 300k/day. 99 GB of disk fills in a few months of raw events (estimate: 15 to 25 GB per month) unless retention and rollups are implemented. Ask whether a larger VM is possible for the app server.
-- **One of the 11 servers is the deployment area (app host).** Proposed: `82.192.91.40` (the last IP, so sending pairs stay sequential .30 to .39). Which server is used is to be confirmed (OQ-9). Server specs matter more for this one, because it runs the app, PostgreSQL and Redis and ingests about 1M events/day (estimate).
+- **One of the 11 servers is the deployment area (app host).** Proposed: `<ip11>` (the last IP, so sending pairs stay sequential .30 to .39). Which server is used is to be confirmed (OQ-9). Server specs matter more for this one, because it runs the app, PostgreSQL and Redis and ingests about 1M events/day (estimate).
 
 ### 2.2 Domains (not purchased yet)
 
 Management intends to buy 11 domains, one per server. **One domain is reserved for the deployment area (app/dashboard), and 10 are sending domains.** The proposed list:
 
 ```
-extremetop.site
-fortuner.world
-juke.fit
-santafe.fit
-santafe.ink
-spresso.fit
-spresso.life
-spresso.site
-starex.ink
-starex.world
-wigo.live
+<app-domain>
+<domain1>
+<domain6>
+<domain3>
+<domain9>
+<domain2>
+<domain7>
+<domain10>
+<domain8>
+<domain4>
+<domain5>
 ```
 
 **Concerns raised (recommend discussing with management before purchase):**
 1. **Cheap TLDs** (.site, .world, .fit, .ink, .life, .live) are heavily abused by spammers, so filters are suspicious of them. Casino content already gets extra scrutiny. `.com` or `.net` is the safer choice. (Judgment based on deliverability guidance, not a hard rule.)
-2. **No link to the brands.** Names like fortuner, starex, santafe, wigo and juke mean nothing to someone expecting Stakes or X7. Unrecognized senders get more spam reports, and the complaint rate must stay under 0.3%.
-3. **The same name on several endings** (spresso x3, santafe x2, starex x2) resembles domain rotation, a pattern filters treat as a spam signal.
+2. **No link to the brands.** The bought names mean nothing to someone expecting Brand A or Brand B. Unrecognized senders get more spam reports, and the complaint rate must stay under 0.3%.
+3. **The same name on several endings** (one name x3, two names x2) resembles domain rotation, a pattern filters treat as a spam signal.
 4. **No history check yet.** Check each name for prior use and blocklist status (for example Spamhaus DBL) before buying.
 
 **Recommended policy (to propose to management):**
-- `.com` (or `.net`) domains, brand-recognizable for Stakes and X7, not sequentially numbered, no repeated names across endings.
-- Do not use the main brand domains (stakes.com and the X7 domain) for this bulk outreach. Keep their reputation safe for player/transactional email.
-- Buy all domains at the **same registrar**, under the **company account**, with 2FA, and give Jay-R full DNS admin access (ideally an API token). Ask which registrar Netovation already uses for its brand domains. Cloudflare is a good option for DNS because of its API (recommendation, not verified pricing).
+- `.com` (or `.net`) domains, brand-recognizable for Brand A and Brand B, not sequentially numbered, no repeated names across endings.
+- Do not use the main brand domains (`<brand-a-domain>` and the Brand B domain) for this bulk outreach. Keep their reputation safe for player/transactional email.
+- Buy all domains at the **same registrar**, under the **company account**, with 2FA, and give Jay-R full DNS admin access (ideally an API token). Ask which registrar the company already uses for its brand domains. Cloudflare is a good option for DNS because of its API (recommendation, not verified pricing).
 - A second person at the company should also hold access, so Jay-R is not the single key holder.
 - Buy as one batch. Activate only 3 or 4 first and add the rest as each proves healthy.
 
@@ -121,17 +121,17 @@ Provisional mapping (will change once the final domains are known):
 
 | Pair | IP | Domain | Hostname |
 |------|----|--------|----------|
-| 1 | 82.192.91.30 | TBD | mail1.TBD |
-| 2 | 82.192.91.31 | TBD | mail2.TBD |
-| 3 | 82.192.91.32 | TBD | mail3.TBD |
-| 4 | 82.192.91.33 | TBD | mail4.TBD |
-| 5 | 82.192.91.34 | TBD | mail5.TBD |
-| 6 | 82.192.91.35 | TBD | mail6.TBD |
-| 7 | 82.192.91.36 | TBD | mail7.TBD |
-| 8 | 82.192.91.37 | TBD | mail8.TBD |
-| 9 | 82.192.91.38 | TBD | mail9.TBD |
-| 10 | 82.192.91.39 | TBD | mail10.TBD |
-| App | 82.192.91.40 | TBD (deployment domain) | app.TBD (dashboard only, no mail sent) |
+| 1 | `<ip1>` | TBD | mail1.TBD |
+| 2 | `<ip2>` | TBD | mail2.TBD |
+| 3 | `<ip3>` | TBD | mail3.TBD |
+| 4 | `<ip4>` | TBD | mail4.TBD |
+| 5 | `<ip5>` | TBD | mail5.TBD |
+| 6 | `<ip6>` | TBD | mail6.TBD |
+| 7 | `<ip7>` | TBD | mail7.TBD |
+| 8 | `<ip8>` | TBD | mail8.TBD |
+| 9 | `<ip9>` | TBD | mail9.TBD |
+| 10 | `<app-ip>` | TBD | mail10.TBD |
+| App | `<ip11>` | TBD (deployment domain) | app.TBD (dashboard only, no mail sent) |
 
 Per-pair daily target at full volume: 300,000 / 10 sending pairs = 30,000 emails per day. This is higher per pair than the original 11-pair idea (about 27,300), so the warmup should be even more careful, and losing one pair (paused or listed) pushes the others above 30k.
 
@@ -244,10 +244,10 @@ Most cloud hosts block outbound port 25 by default. Leaseweb's policy for these 
 | OQ-4 | ~~Server specs, OS, SSH access~~ RESOLVED 2026-11-16 (see 2.1). Remaining: can the app server (.40) get more RAM and disk? | Manager | Phase 8 |
 | OQ-5 | Origin of the email list; is there consent (source, date)? | Manager / list owner | Phase 10 (must be answered before any real send) |
 | OQ-6 | Sample of about 20 rows of the real list with headers | Manager / list owner | Phase 3 import mapping (can use fake data for now) |
-| OQ-7 | Split of 300k/day between Stakes and X7; target date; send days | Manager | Phase 2 and 10 |
+| OQ-7 | Split of 300k/day between Brand A and Brand B; target date; send days | Manager | Phase 2 and 10 |
 | OQ-8 | From names and addresses per brand; unsubscribe page branding | Manager | Phase 5 and 10 |
-| OQ-9 | Confirm which server and which domain are the deployment area (proposed: 82.192.91.40), and its specs (CPU, RAM, SSD), since it runs app, PostgreSQL and Redis | Manager | Phase 8 |
-| OQ-10 | Which registrar/DNS provider does Netovation already use? | Manager | Phase 10 |
+| OQ-9 | Confirm which server and which domain are the deployment area (proposed: `<ip11>`), and its specs (CPU, RAM, SSD), since it runs app, PostgreSQL and Redis | Manager | Phase 8 |
+| OQ-10 | Which registrar/DNS provider does the company already use? | Manager | Phase 10 |
 | OQ-11 | Compliance requirements for casino marketing in target countries (self-exclusion lists, consent) | Manager / compliance | Phase 4 and 10 |
 | OQ-12 | Who else gets admin access, and who is the backup person? | Manager | Phase 6 |
 
@@ -315,7 +315,7 @@ Tasks:
         |
   Injector workers (batch, parallel)
         |
-  KumoMTA node per IP/domain pair (10 sending servers, 82.192.91.30..39)
+  KumoMTA node per IP/domain pair (10 sending servers, <ip1>..<ip10>)
         |                           ^
      Internet (recipients)          | bounce / FBL / delivery logs via webhook
   Tracking endpoints (open pixel, click redirect, unsubscribe) on HTTPS tracking domain(s)
@@ -332,7 +332,7 @@ Acceptance: every requirement maps to a component; no unknown remains for the lo
 Goal: A schema that handles hundreds of millions of events per year.
 Entities (Prisma models):
 - `User` (Auth.js, role ADMIN or OPERATOR), `AuditLog`
-- `Brand` (Stakes, X7), `SendingDomain`, `SendingIp`, `SendingPair` (domain + IP + hostname + status)
+- `Brand` (Brand A, Brand B), `SendingDomain`, `SendingIp`, `SendingPair` (domain + IP + hostname + status)
 - `WarmupPlan` / `WarmupStage` (per pair: day, daily cap, status)
 - `Contact` (email unique and lowercased, status, source, consentSource, consentAt, brand tags, createdAt), `ContactList`, `ListMembership`
 - `ImportJob` and `ImportRowError`
@@ -410,7 +410,7 @@ Local:
 Production (needs infra):
 - Check each server: run `check-ips.sh server` (specs, OS, outbound port 25 to Gmail, Outlook and Yahoo)
 - Install and configure KumoMTA on each of the 10 sending servers from a template; each node binds its own IP and signs with its own domain's DKIM key
-- Deploy app, PostgreSQL, Redis on the deployment server (proposed 82.192.91.40, OQ-9) behind Nginx with TLS on the deployment domain; backups of PostgreSQL stored **off the server** (it is a single point of failure); log rotation; firewall allowing only 80/443 and SSH
+- Deploy app, PostgreSQL, Redis on the deployment server (proposed `<ip11>`, OQ-9) behind Nginx with TLS on the deployment domain; backups of PostgreSQL stored **off the server** (it is a single point of failure); log rotation; firewall allowing only 80/443 and SSH
 - GitHub Actions: lint, type-check, test, build, deploy; secrets in GitHub encrypted secrets, not in the repo
 - Monitoring and alerts: queue depth, send rate, bounce and complaint rates, disk, CPU, MTA health, blocklist status
 - DNS automation script (once domains exist): creates all records for all domains from one list via the DNS provider API
@@ -475,7 +475,7 @@ Header row required. Encoding UTF-8. Streaming parse, no full-file load into mem
 | first_name | no | personalization |
 | last_name | no | personalization |
 | country | no | for segmentation and compliance |
-| brand | no | `stakes` or `x7`; may also be chosen at import time |
+| brand | no | `brand-a` or `brand-b`; may also be chosen at import time |
 | source | strongly recommended | where the contact came from |
 | consent_date | strongly recommended | ISO date |
 | consent_source | strongly recommended | for example signup form, promo opt-in |
@@ -486,8 +486,8 @@ The real column layout is unknown (OQ-6). The importer should support column map
 Sample fake data for development:
 ```
 email,first_name,last_name,country,brand,source,consent_date,consent_source
-alice@example.com,Alice,Test,MT,stakes,seed,2026-01-01,seed-data
-bob@example.com,Bob,Test,PH,x7,seed,2026-01-01,seed-data
+alice@example.com,Alice,Test,MT,brand-a,seed,2026-01-01,seed-data
+bob@example.com,Bob,Test,PH,brand-b,seed,2026-01-01,seed-data
 ```
 
 ---
@@ -573,7 +573,7 @@ No real values in the repo. Server SSH credentials never go in env files in the 
 - Port 25 blocking: https://www.captaindns.com/en/blog/port-25-blocked-diagnosis-solutions
 - Amazon SES pricing: https://dev.to/mr_manushukla/amazon-ses-pricing-plans-in-2026-essentials-vs-pro-vs-enterprise-and-when-a-la-carte-still-wins-1ohg
 - Tracking distortion: https://www.bigmailer.io/blog/about-bots-and-email-tracking/
-- RIPE registry data for 82.192.64.0 - 82.192.95.255 (Leaseweb): https://nerd.cesnet.cz/nerd/ipblock/82.192.64.0%20-%2082.192.95.255
+- RIPE registry data for the Leaseweb block (link in private/servers.md)
 
 ---
 

@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
-# EMS sending server setup (82.192.91.30–.38, Ubuntu 24.04): hardening + KumoProxy only.
+# EMS sending server setup (<ip1>–<ip9>, Ubuntu 24.04): hardening + KumoProxy only.
 # Safe to run again: it only changes what differs.
 #
 # Step 1 (as root):
-#   bash sending-server.sh --ip 82.192.91.30 --hostname mail1.fortuner.world --app-ip 82.192.91.39 \
+#   bash sending-server.sh --ip <ip1> --hostname mail1.<domain1> --app-ip <app-ip> \
 #        --admin-user <name> --admin-key "<your ssh-ed25519 public key>" [--dry-run]
 # Step 2: set the shared proxy password yourself (typed, never shown):
 #   bash /opt/kumo-proxy/set-password.sh
 # Step 3: in a NEW terminal confirm `ssh <name>@<server>` works with your key, then:
 #   bash sending-server.sh --lockdown --admin-user <name>
-#   bash sending-server.sh --check --ip 82.192.91.30 --hostname mail1.fortuner.world
+#   bash sending-server.sh --check --ip <ip1> --hostname mail1.<domain1>
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 # shellcheck source-path=SCRIPTDIR source=lib.sh
@@ -34,6 +34,7 @@ while [ $# -gt 0 ]; do
 done
 require_root
 check_os
+refuse_copied_env "$HERE/.."
 ipv4() { [[ "$1" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]]; }
 
 # --- checks: address, reverse DNS, port 25, proxy --------------------------------------------

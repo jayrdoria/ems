@@ -1,21 +1,24 @@
-# Sending server setup (82.192.91.30 – .38) — once per server
+# Sending server setup (`<ip1>`–`<ip9>`) — once per server
 
 A sending server only runs **KumoProxy**: KumoMTA on the app server connects to it, and the
 connection to the recipient's mail server leaves from this server's IP. No EMS code, no database,
 no deploys. Only the app server may reach the proxy (firewall + password).
 
-| IP           | Hostname (`--hostname`) | Pair | Stage            |
-| ------------ | ----------------------- | ---- | ---------------- |
-| 82.192.91.30 | mail1.fortuner.world    | 1    | A                |
-| 82.192.91.31 | mail2.spresso.fit       | 2    | A                |
-| 82.192.91.32 | mail3.santafe.fit       | 3    | A                |
-| 82.192.91.33 | mail4.starex.world      | 4    | A                |
-| 82.192.91.34 | mail5.wigo.live         | 5    | B                |
-| 82.192.91.35 | mail6.juke.fit          | 6    | B                |
-| 82.192.91.36 | mail7.spresso.life      | 7    | B                |
-| 82.192.91.37 | mail8.starex.ink        | 8    | B                |
-| 82.192.91.38 | mail9.santafe.ink       | 9    | C                |
-| 82.192.91.39 | mail10.spresso.site     | 10   | reserve (D11) \* |
+Real IPs and hostnames: `private/servers.md` on your PC (placeholders explained in
+[private-data.md](private-data.md)).
+
+| IP         | Hostname (`--hostname`) | Pair | Stage            |
+| ---------- | ----------------------- | ---- | ---------------- |
+| `<ip1>`    | `mail1.<domain1>`       | 1    | A                |
+| `<ip2>`    | `mail2.<domain2>`       | 2    | A                |
+| `<ip3>`    | `mail3.<domain3>`       | 3    | A                |
+| `<ip4>`    | `mail4.<domain4>`       | 4    | A                |
+| `<ip5>`    | `mail5.<domain5>`       | 5    | B                |
+| `<ip6>`    | `mail6.<domain6>`       | 6    | B                |
+| `<ip7>`    | `mail7.<domain7>`       | 7    | B                |
+| `<ip8>`    | `mail8.<domain8>`       | 8    | B                |
+| `<ip9>`    | `mail9.<domain9>`       | 9    | C                |
+| `<app-ip>` | `mail10.<domain10>`     | 10   | reserve (D11) \* |
 
 \* .39 is the app server: its proxy is part of the app stack; do not run this script there.
 
@@ -24,17 +27,22 @@ Do the app server first ([prod-app-server.md](prod-app-server.md)): you need its
 
 ## 1. Copy the setup files (from your PC, in the repo folder)
 
+`git archive` packs only committed files, so your `deploy\.env` (all production secrets) never
+leaves your PC. Never use `scp -r deploy …`: it would copy that file too (the setup scripts refuse
+to run if they find it).
+
 ```powershell
-ssh root@82.192.91.30 "mkdir -p /root/ems-setup"
-scp -r deploy infra docs root@82.192.91.30:/root/ems-setup/
+git archive -o "$env:TEMP\ems-setup.tar" HEAD deploy infra docs
+scp "$env:TEMP\ems-setup.tar" root@<ip1>:/root/
+ssh root@<ip1> "mkdir -p /root/ems-setup && tar -xf /root/ems-setup.tar -C /root/ems-setup && rm /root/ems-setup.tar"
 ```
 
 ## 2. Setup (on the server, as root)
 
 ```sh
-ssh root@82.192.91.30
+ssh root@<ip1>
 cd /root/ems-setup/deploy/bootstrap
-bash sending-server.sh --ip 82.192.91.30 --hostname mail1.fortuner.world --app-ip 82.192.91.39 \
+bash sending-server.sh --ip <ip1> --hostname mail1.<domain1> --app-ip <app-ip> \
   --admin-user emsadmin --admin-key "<your id_ed25519.pub line>"
 passwd emsadmin
 ```
@@ -59,7 +67,7 @@ bash sending-server.sh --lockdown --admin-user emsadmin
 ## 5. Check
 
 ```sh
-sudo bash /root/ems-setup/deploy/bootstrap/sending-server.sh --check --ip 82.192.91.30 --hostname mail1.fortuner.world
+sudo bash /root/ems-setup/deploy/bootstrap/sending-server.sh --check --ip <ip1> --hostname mail1.<domain1>
 ```
 
 `ALL CHECKS PASSED` once the PTR (Leaseweb portal) and the A record (`ems dns:apply`) exist; before

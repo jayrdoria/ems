@@ -100,7 +100,7 @@ async function main(): Promise<void> {
   const compiled = compileTemplate({
     html: '<html><body><p>Hi {{first_name|there}}</p><a href="https://example.com/x">Go</a></body></html>',
     text: "Hi {{first_name|there}}",
-    brandName: "Stakes",
+    brandName: "Brand A",
     postalAddress: "1 Example Street",
   });
   const sent = new Map<string, { emsId: string; email: string; case: Case }>();
@@ -117,9 +117,9 @@ async function main(): Promise<void> {
         trackClicks: true,
       },
       brand: {
-        slug: "stakes",
-        name: "Stakes",
-        fromName: "Stakes",
+        slug: "brand-a",
+        name: "Brand A",
+        fromName: "Brand A",
         fromLocalPart: "news",
         replyTo: null,
         postalAddress: "1 Example Street",
