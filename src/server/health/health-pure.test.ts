@@ -1,6 +1,6 @@
 import { createServer, type Server } from "node:net";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { createEmailAlerter, type Alert } from "@/server/alerts/alerts";
+import { alertSender, createEmailAlerter, type Alert } from "@/server/alerts/alerts";
 import { proxyTarget, socks5Probe } from "@/server/pairs/probe";
 import { checkBlocklists } from "./blocklist";
 import { watchdogAlerts, WATCHDOG } from "./watchdog";
@@ -48,6 +48,22 @@ describe("email alerter", () => {
     });
     await expect(alerter(alert)).resolves.toBeUndefined();
     expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it("uses the display name when ALERT_EMAIL_FROM_NAME is set", () => {
+    const to = ["ops@x.test"];
+    expect(alertSender({ ALERT_EMAIL_FROM: "ems@x.test", ALERT_EMAIL_TO: to })).toBe("ems@x.test");
+    expect(
+      alertSender({
+        ALERT_EMAIL_FROM: "ems@x.test",
+        ALERT_EMAIL_FROM_NAME: "EMS Alerts",
+        ALERT_EMAIL_TO: to,
+      }),
+    ).toEqual({ name: "EMS Alerts", address: "ems@x.test" });
+    expect(alertSender({ ALERT_EMAIL_FROM_NAME: "EMS Alerts", ALERT_EMAIL_TO: to })).toEqual({
+      name: "EMS Alerts",
+      address: "ops@x.test",
+    });
   });
 });
 

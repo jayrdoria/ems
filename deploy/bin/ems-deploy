@@ -15,7 +15,8 @@ ENV_FILE="$EMS_ROOT/.env"
 RELEASES="$EMS_ROOT/releases"
 BACKUPS="$EMS_ROOT/backups"
 KEEP_RELEASES=5
-KEEP_BACKUPS=5
+KEEP_BACKUPS=2
+MIN_BACKUP_FREE_KB=$((1024 * 1024)) # never back up with less than 1 GiB free, even before the first dump
 
 log() { printf '%s  %s\n' "$(date -u +%H:%M:%S)" "$*"; }
 die() { log "FAILED: $*"; exit 1; }
@@ -135,8 +136,21 @@ log "release files unpacked to $DIR"
 compose_for "$DIR" "$TAG" up -d postgres redis
 compose_for "$DIR" "$TAG" run --rm -T ops pnpm -s check:deploy || die "check:deploy refused this environment (nothing was changed)"
 
-# 4. Backup, then migrations.
+# 4. Backup, then migrations. First make sure the dump fits: a full disk would take Postgres down.
 mkdir -p "$BACKUPS"
+# shellcheck disable=SC2012 # names are generated below (pre-<sha>-<timestamp>.dump)
+last_dump=$(ls -1t "$BACKUPS"/pre-*.dump 2>/dev/null | head -1 || true)
+last_kb=0
+[ -n "$last_dump" ] && last_kb=$(du -k "$last_dump" | cut -f1)
+need_kb=$((last_kb * 2))
+[ "$need_kb" -lt "$MIN_BACKUP_FREE_KB" ] && need_kb=$MIN_BACKUP_FREE_KB
+free_kb=$(df -Pk "$BACKUPS" | awk 'NR == 2 { print $4 }')
+if [ "$free_kb" -lt "$need_kb" ]; then
+  printf 'Deploy of %s stopped before the database backup: %s MB free on the server, %s MB needed (2x the last backup, at least 1 GB).\nNothing was changed; %s is still live.\nFree space (check: df -h /; sudo du -sh /opt/ems/backups /var/lib/docker), then re-run the deploy.\n' \
+    "$TAG" "$((free_kb / 1024))" "$((need_kb / 1024))" "${PREV:-nothing}" \
+    | alert critical "Deploy stopped: not enough disk space for the backup"
+  die "not enough disk space for the backup: $((free_kb / 1024)) MB free, $((need_kb / 1024)) MB needed (nothing was changed)"
+fi
 backup="$BACKUPS/pre-$TAG-$(date -u +%Y%m%dT%H%M%SZ).dump"
 compose_for "$DIR" "$TAG" exec -T postgres sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc' >"$backup" \
   || die "database backup failed (nothing was changed)"

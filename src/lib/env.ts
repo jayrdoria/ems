@@ -117,6 +117,16 @@ const serverEnvSchema = z.object({
   // Alerts (D6): email through an external SMTP account, never through the sending pairs.
   ALERT_SMTP_URL: z.preprocess(emptyToUndefined, protocolUrl(["smtp", "smtps"]).optional()),
   ALERT_EMAIL_FROM: z.preprocess(emptyToUndefined, z.string().email().optional()),
+  /** Display name on alert emails, e.g. "EMS Alerts" (quote it in .env: it contains a space). */
+  ALERT_EMAIL_FROM_NAME: z.preprocess(
+    emptyToUndefined,
+    z
+      .string()
+      .trim()
+      .max(64)
+      .regex(/^[^\r\n"<>]+$/, "plain text, without quotes or angle brackets")
+      .optional(),
+  ),
   ALERT_EMAIL_TO: csvList(z.string().email()),
 
   // Pair health probe (ADR-0008): SOCKS5 greeting to each pair's KumoProxy every minute.

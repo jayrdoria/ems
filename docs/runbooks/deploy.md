@@ -6,7 +6,8 @@ the app server with the deploy key → `ems-deploy <commit>`:
 
 1. pull the images, unpack the release's config files
 2. `pnpm check:deploy` (Google SSO only, https, secrets, topology): stops here if wrong, nothing changed
-3. database backup (`/opt/ems/backups/pre-<commit>-<time>.dump`, last 5 kept)
+3. database backup (`/opt/ems/backups/pre-<commit>-<time>.dump`, last 2 kept). Stops with an alert, nothing
+   changed, if free disk space is under 2× the last backup (min. 1 GB)
 4. migrations
 5. regenerate KumoMTA + Nginx config, switch the containers
 6. health check (app, Nginx, worker, KumoMTA). **Fails → the previous release is put back and you

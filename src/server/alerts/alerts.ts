@@ -23,10 +23,28 @@ export interface Alert {
 
 export type Alerter = (alert: Alert) => Promise<void>;
 
+/** Sender: a bare address, or name + address (nodemailer quotes and encodes the name). */
+export type AlertSender = string | { name: string; address: string };
+
+/** The alert sender from env: ALERT_EMAIL_FROM (else the first recipient) + optional display name. */
+export function alertSender(e: {
+  ALERT_EMAIL_FROM?: string;
+  ALERT_EMAIL_FROM_NAME?: string;
+  ALERT_EMAIL_TO: string[];
+}): AlertSender {
+  const address = e.ALERT_EMAIL_FROM ?? e.ALERT_EMAIL_TO[0] ?? "ems@localhost";
+  return e.ALERT_EMAIL_FROM_NAME ? { name: e.ALERT_EMAIL_FROM_NAME, address } : address;
+}
+
 export interface EmailAlerterOptions {
   redis: Pick<Redis, "set">;
-  send: (mail: { from: string; to: string[]; subject: string; text: string }) => Promise<unknown>;
-  from: string;
+  send: (mail: {
+    from: AlertSender;
+    to: string[];
+    subject: string;
+    text: string;
+  }) => Promise<unknown>;
+  from: AlertSender;
   to: string[];
   dedupeSeconds?: number;
 }
@@ -75,7 +93,7 @@ export function alerter(): Alerter {
       globalForAlerts.alerter = createEmailAlerter({
         redis: redis(),
         send: (mail) => transport.sendMail(mail),
-        from: e.ALERT_EMAIL_FROM ?? e.ALERT_EMAIL_TO[0] ?? "ems@localhost",
+        from: alertSender(e),
         to: e.ALERT_EMAIL_TO,
       });
     }

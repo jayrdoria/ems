@@ -106,6 +106,13 @@ case "${1:-help}" in
     tr -d '\r' <"$new" >"$staged" # Windows line endings would end up inside the values
     chmod 600 "$staged"
     rm -f "$new"                  # the uploaded copy is not left lying around
+    # The deploy script loads this file with bash: an unquoted value with a space would break it.
+    unquoted=$(grep -E '^[A-Za-z_][A-Za-z0-9_]*=[^"'\''].*[[:space:]]' "$staged" | cut -d= -f1 || true)
+    if [ -n "$unquoted" ]; then
+      echo "REFUSED: these values contain spaces and need double quotes (KEY=\"two words\"):" >&2
+      indent "$unquoted" >&2
+      exit 1
+    fi
     changes=$(env_changes "$ENV_FILE" "$staged")
     if [ -z "$changes" ]; then
       echo "No differences: nothing to do."

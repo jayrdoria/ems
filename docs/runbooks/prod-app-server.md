@@ -58,6 +58,7 @@ Fill in only these (everything else is already right or generated):
 | `ADMIN_EMAILS`                         | your work email (first admin)                                                                                                                                    |
 | `ALERT_SMTP_URL`                       | EMS's own login at the leave system's mail provider: `smtps://<user>:<app password>@<smtp host>:465`                                                             |
 | `ALERT_EMAIL_FROM`, `ALERT_EMAIL_TO`   | sender address on that account; your mailbox                                                                                                                     |
+| `ALERT_EMAIL_FROM_NAME`                | optional sender name shown in the inbox, in double quotes: `"EMS Alerts"`                                                                                        |
 | `DNS_PROVIDER_API_TOKEN`               | from [cloudflare-setup.md](cloudflare-setup.md) step 4 (can be added later)                                                                                      |
 
 ## 5. GitHub + first deploy

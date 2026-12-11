@@ -23,7 +23,7 @@
 - **Restricted key:** the deploy user's key has a forced command (`ems-deploy-ssh`) that accepts only
   a 40-character SHA or `rollback`; sudo allows exactly that one command.
 - **`ems-deploy <sha>`:** pull (only if missing) → unpack → `check:deploy` (stop, nothing changed)
-  → `pg_dump` (last 5 kept) → `prisma migrate deploy` → `mta:config` + `nginx:config` → switch
+  → `pg_dump` (last 2 kept; stops with an alert if free disk < 2× the last dump) → `prisma migrate deploy` → `mta:config` + `nginx:config` → switch
   containers → health check (web `/api/health`, `nginx -t`, https through Nginx, worker and KumoMTA
   running) → on failure put the previous release back and send an alert.
 - **Migrations are never reverted.** Every migration must work with the previous release
