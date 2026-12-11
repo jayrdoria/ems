@@ -9,18 +9,39 @@
 #   ems psql                       database shell
 #   ems compose <args>             docker compose for the live release (e.g. ems compose restart web)
 #   ems rollback                   back to the previous release
+#   ems env-diff <file>            which settings differ between <file> and /opt/ems/.env (names only)
+#   ems env-apply <file>           install <file> as /opt/ems/.env: check, backup, restart what uses it
+#   ems env-export                 copy /opt/ems/.env to ~/.ems-env.export for download (deploy/env-sync.ps1)
 #   ems <pnpm script> [args]       e.g. ems pairs:list, ems dns:verify, ems dkim:generate --apply
 #
 # Runs as root (sudo). Uses the release that is live now (/opt/ems/current).
 set -euo pipefail
 
 EMS_ROOT=${EMS_ROOT:-/opt/ems}
+ENV_FILE="$EMS_ROOT/.env"
 RELEASE="$EMS_ROOT/current"
-[ -f "$RELEASE/TAG" ] || { echo "No release deployed yet ($RELEASE/TAG missing)." >&2; exit 1; }
+EMS_TAG=""
+[ -f "$RELEASE/TAG" ] && EMS_TAG=$(cat "$RELEASE/TAG")
 export EMS_TAG
-EMS_TAG=$(cat "$RELEASE/TAG")
-compose() { EMS_INFRA_DIR="$EMS_ROOT/infra" docker compose --env-file "$EMS_ROOT/.env" -f "$RELEASE/deploy/compose.prod.yml" "$@"; }
+need_release() { [ -n "$EMS_TAG" ] || { echo "No release deployed yet ($RELEASE/TAG missing)." >&2; exit 1; }; }
+compose() {
+  need_release
+  EMS_INFRA_DIR="$EMS_ROOT/infra" docker compose --env-file "$ENV_FILE" -f "$RELEASE/deploy/compose.prod.yml" "$@"
+}
 ops() { compose run --rm -T ops pnpm -s "$@"; }
+
+indent() { local line; while IFS= read -r line; do printf '  %s
+' "$line"; done <<<"$1"; }
+
+# The real user behind sudo (owner of the uploaded / exported file).
+SUDO_HOME=$(getent passwd "${SUDO_USER:-root}" | cut -d: -f6)
+
+# Names of settings that are added, removed or changed between two env files. Values never shown.
+env_changes() { # <old> <new>
+  diff <(tr -d '\r' <"$1" | grep -E '^[A-Za-z_][A-Za-z0-9_]*=' | sort) \
+    <(tr -d '\r' <"$2" | grep -E '^[A-Za-z_][A-Za-z0-9_]*=' | sort) \
+    | sed -nE 's/^[<>] ([A-Za-z_][A-Za-z0-9_]*)=.*/\1/p' | sort -u || true
+}
 
 case "${1:-help}" in
   status)
@@ -72,8 +93,67 @@ case "${1:-help}" in
   psql)
     compose exec postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
     ;;
+  env-diff)
+    new=${2:?usage: ems env-diff <file>}
+    changes=$(env_changes "$ENV_FILE" "$new")
+    if [ -z "$changes" ]; then echo "No differences."; else echo "Settings that differ:"; indent "$changes"; fi
+    ;;
+  env-apply)
+    new=${2:?usage: ems env-apply <file>}
+    [ -f "$new" ] || { echo "$new not found" >&2; exit 1; }
+    staged=$(mktemp "$EMS_ROOT/.env.staged.XXXXXX")
+    trap 'rm -f "$staged"' EXIT
+    tr -d '\r' <"$new" >"$staged" # Windows line endings would end up inside the values
+    chmod 600 "$staged"
+    rm -f "$new"                  # the uploaded copy is not left lying around
+    changes=$(env_changes "$ENV_FILE" "$staged")
+    if [ -z "$changes" ]; then
+      echo "No differences: nothing to do."
+      exit 0
+    fi
+    echo "Settings that will change:"
+    indent "$changes"
+    # The database password lives inside the database too: changing only the file would lock EMS out.
+    if [ -n "$EMS_TAG" ] && grep -qx 'POSTGRES_PASSWORD' <<<"$changes"; then
+      echo "REFUSED: POSTGRES_PASSWORD cannot be changed by replacing the file once the database exists." >&2
+      echo "Keep the old value (and DATABASE_URL), or ask for the database password-change steps." >&2
+      exit 1
+    fi
+    if [ -n "$EMS_TAG" ]; then
+      echo "Checking the new settings (pnpm check:deploy)…"
+      EMS_ENV_FILE="$staged" compose run --rm -T ops pnpm -s check:deploy \
+        || { echo "REFUSED: the deploy check failed; /opt/ems/.env is unchanged." >&2; exit 1; }
+    fi
+    if [ -t 0 ]; then
+      read -rp "Apply these changes? [y/N] " answer
+      [[ "$answer" =~ ^[Yy]$ ]] || { echo "Cancelled; nothing changed."; exit 0; }
+    fi
+    mkdir -p "$EMS_ROOT/backups"
+    backup="$EMS_ROOT/backups/env-$(date -u +%Y%m%dT%H%M%SZ)"
+    install -m 600 -o root -g root "$ENV_FILE" "$backup"
+    install -m 600 -o root -g root "$staged" "$ENV_FILE"
+    # shellcheck disable=SC2012 # names are generated here (env-<timestamp>)
+    ls -1t "$EMS_ROOT"/backups/env-* 2>/dev/null | tail -n +11 | xargs -r rm -f
+    echo "Installed. Previous version kept as $backup"
+    if [ -n "$EMS_TAG" ]; then
+      services="web worker kumomta kumo-proxy"
+      grep -qx 'REDIS_PASSWORD' <<<"$changes" && services="redis $services"
+      echo "Restarting: $services"
+      # shellcheck disable=SC2086 # service names are fixed above
+      compose up -d --force-recreate $services
+      compose run --rm -T ops pnpm -s mta:config --apply >/dev/null 2>&1 || true
+      echo "Done. Check: sudo ems status"
+    else
+      echo "No release running yet: the next deploy uses these settings."
+    fi
+    ;;
+  env-export)
+    out="$SUDO_HOME/.ems-env.export"
+    install -m 600 -o "${SUDO_USER:-root}" "$ENV_FILE" "$out"
+    echo "Copied to $out (download it, then it is removed by env-sync.ps1)."
+    ;;
   help | -h | --help)
-    sed -n '2,15p' "$0"
+    sed -n '2,18p' "$0"
     ;;
   *)
     ops "$@"

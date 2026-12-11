@@ -11,7 +11,8 @@ Before you start: [ssh-keys.md](ssh-keys.md) (both keys made), and the server's 
 In PowerShell, inside the repo folder:
 
 ```powershell
-scp -r deploy infra root@82.192.91.39:/root/ems-setup/
+ssh root@82.192.91.39 "mkdir -p /root/ems-setup"
+scp -r deploy infra docs root@82.192.91.39:/root/ems-setup/
 ```
 
 ## 2. Base setup (on the server, as root)

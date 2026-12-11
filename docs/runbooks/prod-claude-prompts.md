@@ -11,7 +11,8 @@ P4 (each sending server) → P5 (app server, go-live check)**.
 
 1. Make both SSH keys: [ssh-keys.md](ssh-keys.md).
 2. Copy the setup files to the server (PowerShell, in the repo folder), e.g. for the app server:
-   `scp -r deploy infra root@82.192.91.39:/root/ems-setup/`
+   `ssh root@82.192.91.39 "mkdir -p /root/ems-setup"` then
+   `scp -r deploy infra docs root@82.192.91.39:/root/ems-setup/`
 3. Log in (`ssh root@82.192.91.39`) and install Claude Code there:
    `curl -fsSL https://claude.ai/install.sh | bash` (see the Claude Code docs if this changed), then
    run `claude` inside `/root/ems-setup`.
@@ -128,7 +129,7 @@ Verification:
 
 Run once per server (.30 – .38). Fill in the IP and hostname from the table in
 [prod-sending-server.md](prod-sending-server.md). Copy the files first:
-`scp -r deploy infra root@<IP>:/root/ems-setup/`.
+`ssh root@<IP> "mkdir -p /root/ems-setup"`, then `scp -r deploy infra docs root@<IP>:/root/ems-setup/`.
 
 ```text
 You are setting up an EMS sending server: IP <82.192.91.30>, hostname <mail1.fortuner.world>.

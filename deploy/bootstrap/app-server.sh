@@ -90,10 +90,12 @@ setup_admin_user "$ADMIN_USER" "$ADMIN_KEY"
 if id deploy >/dev/null 2>&1; then ok "user deploy"; else change "create user deploy (deploys only)"; run useradd --create-home --shell /bin/bash deploy; fi
 # The GitHub Actions key can only run the deploy command (forced command, no shell, no tunnels).
 if [ "$DRY_RUN" != 1 ] || id deploy >/dev/null 2>&1; then
+  # Create the folder owned by deploy first: write_file would create it owned by root, and sshd
+  # then refuses the key (StrictModes), which blocks every GitHub deploy login.
+  [ "$DRY_RUN" = 1 ] || install -d -m 0700 -o deploy -g deploy /home/deploy/.ssh
   write_file /home/deploy/.ssh/authorized_keys 0600 deploy:deploy <<EOF || true
 command="sudo -n /opt/ems/bin/ems-deploy-ssh",no-pty,no-port-forwarding,no-agent-forwarding,no-X11-forwarding $DEPLOY_KEY
 EOF
-  [ "$DRY_RUN" = 1 ] || chmod 700 /home/deploy/.ssh
 fi
 write_file /etc/sudoers.d/ems-deploy 0440 root:root <<'EOF' || true
 # GitHub Actions deploy key → this one command only (see deploy/bin/ems-deploy-ssh).

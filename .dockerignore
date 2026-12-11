@@ -11,3 +11,7 @@ playwright-report
 .env*.local
 .claude
 *.pem
+# Production environment copies: never part of an image
+**/.env.production
+deploy/.env*
+!deploy/.env.production.example

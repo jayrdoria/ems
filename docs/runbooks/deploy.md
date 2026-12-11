@@ -51,6 +51,11 @@ sudo ems compose exec -T postgres \
 sudo ems compose start web worker
 ```
 
+## Changing settings (`/opt/ems/.env`)
+
+Not part of the deploy (secrets never go through GitHub): edit `deploy\.env` and run
+`.\deploy\env-sync.ps1 push`. See [settings.md](settings.md).
+
 ## Watching a deploy
 
 - GitHub: **Actions → Deploy** (each step's log).

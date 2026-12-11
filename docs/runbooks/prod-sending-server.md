@@ -25,7 +25,8 @@ Do the app server first ([prod-app-server.md](prod-app-server.md)): you need its
 ## 1. Copy the setup files (from your PC, in the repo folder)
 
 ```powershell
-scp -r deploy infra root@82.192.91.30:/root/ems-setup/
+ssh root@82.192.91.30 "mkdir -p /root/ems-setup"
+scp -r deploy infra docs root@82.192.91.30:/root/ems-setup/
 ```
 
 ## 2. Setup (on the server, as root)

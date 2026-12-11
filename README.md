@@ -98,6 +98,8 @@ pair's mail leaves from its own IP. Login is Google Workspace SSO only.
   and [prod-sending-server](docs/runbooks/prod-sending-server.md).
 - **Deploying:** push to `main` → GitHub Actions → CI, images to GHCR, `ems-deploy` on the app
   server with automatic rollback ([deploy.md](docs/runbooks/deploy.md), [ADR-0009](docs/adr/0009-deploy-and-rollback.md)).
+- **Changing production settings:** edit `deploy\.env` (git-ignored) and run
+  `.\deploy\env-sync.ps1 push` ([settings.md](docs/runbooks/settings.md)).
 - **On the server:** `sudo ems <task>`: `status`, `logs`, `certs`, `config`, `rollback`,
   `pairs:list`, `dns:verify`, `golive:check`, …
 - **Going live:** [go-live.md](docs/runbooks/go-live.md) (pair 1 first, then the warmup stages).
