@@ -24,7 +24,9 @@ export interface TestSendDeps {
 /**
  * Sends one message per address exactly as a campaign would (same builder, real pair, DKIM),
  * to allowlisted addresses only (the team's own inboxes). Not stored as a Message, so opens
- * and clicks of test sends are ignored. Subject is prefixed "[TEST]".
+ * and clicks of test sends are ignored. Links point straight to their target: a click-tracking
+ * link resolves through the stored Message, which a test send does not have (it would 404).
+ * Subject is prefixed "[TEST]".
  */
 export async function sendTestMessages(
   deps: TestSendDeps,
@@ -33,7 +35,6 @@ export async function sendTestMessages(
     subject: string;
     preheader: string | null;
     trackOpens: boolean;
-    trackClicks: boolean;
     /** For Feedback-ID / X-Campaign; a random id for template-only tests. */
     campaignId: string;
     emails: string[];
@@ -62,7 +63,7 @@ export async function sendTestMessages(
         subject: `[TEST] ${input.subject}`,
         preheader: input.preheader,
         trackOpens: input.trackOpens,
-        trackClicks: input.trackClicks,
+        trackClicks: false,
       },
       brand: {
         slug: brand.slug,

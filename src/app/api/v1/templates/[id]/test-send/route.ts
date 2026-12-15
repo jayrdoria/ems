@@ -44,7 +44,6 @@ export const POST = apiRoute(
         subject: ctx.body.subject,
         preheader: null,
         trackOpens: true,
-        trackClicks: true,
         campaignId: randomUUID(),
         emails: ctx.body.emails,
         firstName: ctx.body.firstName,

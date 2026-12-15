@@ -373,7 +373,6 @@ export async function testSend(
     subject: campaign.subject,
     preheader: campaign.preheader,
     trackOpens: campaign.trackOpens,
-    trackClicks: campaign.trackClicks,
     campaignId: campaign.id,
     emails: input.emails,
     firstName: input.firstName,
