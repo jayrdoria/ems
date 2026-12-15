@@ -3,6 +3,8 @@
  *
  *   pnpm dns:records [--domain d] [--format table|zone|json]   what must exist (incl. PTR lines)
  *   pnpm dns:verify  [--domain d] [--mark-active]              check live DNS + PTR + DKIM
+ *   pnpm dns:verify  --domain d --mark-active --skip-ptr        TEST ONLY: activate one domain before its
+ *                                                              reverse DNS exists (Gmail rejects its mail)
  *   pnpm dns:apply   [--domain d] [--apply]                    create/update in Cloudflare (dry run by default)
  *
  * Needs APP_DOMAIN and APP_SERVER_IP in .env; dns:apply also DNS_PROVIDER_API_TOKEN.
@@ -68,9 +70,16 @@ async function verify(args: string[]) {
     options: {
       domain: { type: "string" },
       "mark-active": { type: "boolean", default: false },
+      "skip-ptr": { type: "boolean", default: false },
       resolver: { type: "string", default: "1.1.1.1,8.8.8.8" },
     },
   });
+  const skipPtr = values["skip-ptr"];
+  if (skipPtr && (!values["mark-active"] || !values.domain)) {
+    throw new Error(
+      "--skip-ptr is for test sends only: use it with --mark-active and one --domain",
+    );
+  }
   const { records: list, ptr, pairs, missingDkim } = await build(values.domain);
   const sendingDomains = pairs.map((p) => p.domain);
   const results = await verifyRecords(
@@ -95,7 +104,18 @@ async function verify(args: string[]) {
   if (results.some((r) => !r.ok) || missingDkim.length) process.exitCode = 1;
 
   if (values["mark-active"]) {
-    for (const name of passing) {
+    const ready = skipPtr
+      ? domainsPassing(results, sendingDomains, { ignorePtr: true }).filter(
+          (d) => !missingDkim.includes(d),
+        )
+      : passing;
+    if (skipPtr) {
+      console.info(
+        "\nTEST MODE (--skip-ptr): reverse DNS is ignored. Gmail and Google Workspace reject mail from an IP" +
+          " without reverse DNS; use this for test sends only, never for real campaigns.",
+      );
+    }
+    for (const name of ready) {
       const domain = await prisma.sendingDomain.findUniqueOrThrow({ where: { name } });
       if (domain.status !== "PENDING_DNS") continue;
       await prisma.sendingDomain.update({ where: { id: domain.id }, data: { status: "ACTIVE" } });
@@ -103,7 +123,7 @@ async function verify(args: string[]) {
         action: "domain.verified",
         entityType: "sending_domain",
         entityId: domain.id,
-        metadata: { source: "cli:dns-verify", domain: name },
+        metadata: { source: "cli:dns-verify", domain: name, ...(skipPtr ? { skipPtr: true } : {}) },
       });
       console.info(`marked ${name} ACTIVE (its pair can now be activated in Admin → Pairs)`);
     }

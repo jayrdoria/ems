@@ -150,6 +150,19 @@ describe("verifyRecords", () => {
     expect(domainsPassing(results, domains)).toEqual([]);
   });
 
+  it("can ignore a missing PTR (test sends), but never other failures", async () => {
+    const dns = fakeDns(
+      built,
+      (name, type) =>
+        (name === "192.0.2.30" && type === "PTR") ||
+        (name === "192.0.2.31" && type === "PTR") ||
+        (name === "bounce.two.test" && type === "TXT"),
+    );
+    const results = await verifyRecords(built.records, built.ptr, dns, domains);
+    expect(domainsPassing(results, domains)).toEqual([]);
+    expect(domainsPassing(results, domains, { ignorePtr: true })).toEqual(["one.test"]);
+  });
+
   it("flags two SPF records at one name", async () => {
     const dns = fakeDns();
     const original = dns.resolveTxt;

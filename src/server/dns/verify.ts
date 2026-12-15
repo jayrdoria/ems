@@ -22,6 +22,8 @@ export interface CheckResult {
   ok: boolean;
   /** What was found when it failed. */
   detail?: string;
+  /** Reverse DNS (set at the server provider, not in Cloudflare). */
+  ptr?: true;
 }
 
 const NOT_FOUND = new Set(["ENOTFOUND", "ENODATA", "ENOTIMP", "NXDOMAIN"]);
@@ -111,6 +113,7 @@ export async function verifyRecords(
     results.push({
       domain,
       check: `PTR ${p.ip} → ${p.hostname} (set in the Leaseweb portal)`,
+      ptr: true,
       ok,
       detail: ok ? undefined : (error ?? `found ${value.join(", ") || "nothing"}`),
     });
@@ -122,9 +125,10 @@ export async function verifyRecords(
 export function domainsPassing(
   results: readonly CheckResult[],
   sendingDomains: readonly string[],
+  opts: { ignorePtr?: boolean } = {},
 ): string[] {
   return sendingDomains.filter((d) => {
-    const own = results.filter((r) => r.domain === d);
+    const own = results.filter((r) => r.domain === d && !(opts.ignorePtr && r.ptr));
     return own.length > 0 && own.every((r) => r.ok);
   });
 }
