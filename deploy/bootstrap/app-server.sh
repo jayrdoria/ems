@@ -120,9 +120,11 @@ echo "== Docker"
 install_docker
 
 echo "== EMS folders and commands"
-for d in "$EMS_ROOT" "$EMS_ROOT/bin" "$EMS_ROOT/releases" "$EMS_ROOT/backups" "$EMS_ROOT/nginx" "$EMS_ROOT/infra" /var/www/certbot; do
+for d in "$EMS_ROOT" "$EMS_ROOT/bin" "$EMS_ROOT/releases" "$EMS_ROOT/backups" "$EMS_ROOT/nginx" "$EMS_ROOT/infra"; do
   if [ -d "$d" ]; then ok "$d"; else change "create $d"; run install -d -m 0750 "$d"; fi
 done
+# Certificate challenge files: Nginx (its own user inside the container) must be able to read them.
+if [ -d /var/www/certbot ] && [ "$(stat -c %a /var/www/certbot)" = 755 ]; then ok /var/www/certbot; else change "create /var/www/certbot (0755)"; run install -d -m 0755 /var/www/certbot; fi
 for f in ems ems-deploy ems-deploy-ssh; do
   write_file "$EMS_ROOT/bin/$f" 0755 root:root <"$HERE/../bin/$f" || true
 done

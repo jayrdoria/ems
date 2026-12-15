@@ -70,7 +70,7 @@ case "${1:-help}" in
     : "${CERTBOT_EMAIL:?set CERTBOT_EMAIL (expiry notices), e.g. CERTBOT_EMAIL=you@company.com ems certs}"
     ops nginx:config --apply # http-only blocks for hosts without a certificate
     "$0" nginx-reload
-    mkdir -p /var/www/certbot
+    install -d -m 0755 /var/www/certbot # Nginx runs as its own user and must read the challenge files
     for host in $(ops nginx:config --hosts); do
       if [ -f "/etc/letsencrypt/live/$host/fullchain.pem" ]; then
         echo "ok       $host"
