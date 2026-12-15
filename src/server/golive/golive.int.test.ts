@@ -92,7 +92,7 @@ describe("runGoLiveChecks (external, with fakes)", () => {
     expect(
       lines.some(
         (l) =>
-          l.area.startsWith("brand") && l.status === "fail" && /Reply-To|postal/.test(l.detail),
+          l.area.startsWith("brand") && l.status === "warn" && /Reply-To|postal/.test(l.detail),
       ),
     ).toBe(true);
   });

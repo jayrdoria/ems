@@ -107,16 +107,18 @@ export async function runGoLiveChecks(deps: GoLiveDeps): Promise<CheckLine[]> {
     );
   else add("alerts", "fail", "email alerts are not configured (ALERT_SMTP_URL, ALERT_EMAIL_TO)");
 
-  // 3. Brands: sender identity required by law and by mailbox providers (OQ-8).
+  // 3. Brands: sender identity (OQ-8). A reminder, not a blocker (owner, 2026-12-11): without a
+  // Reply-To, replies go to the From address, which Email Routing forwards; add the postal address
+  // before real campaigns.
   for (const b of await db.brand.findMany({ orderBy: { slug: "asc" } })) {
     const missing = [!b.replyTo && "Reply-To", !b.postalAddress && "postal address"].filter(
       Boolean,
     );
     add(
       `brand ${b.slug}`,
-      missing.length ? "fail" : "pass",
+      missing.length ? "warn" : "pass",
       missing.length
-        ? `missing ${missing.join(" and ")} (OQ-8): edit private/brands.production.json, prod:bootstrap --apply`
+        ? `missing ${missing.join(" and ")} (OQ-8, add before real campaigns): edit private/brands.production.json, prod:bootstrap --apply`
         : `From "${b.fromName}", Reply-To + postal address set`,
     );
   }
